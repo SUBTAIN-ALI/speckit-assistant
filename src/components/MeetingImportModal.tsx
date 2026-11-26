@@ -32,9 +32,13 @@ export const MeetingImportModal: React.FC<Props> = ({ isOpen, zoomConnected, llm
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  // Default to the Zoom tab whenever the dialog opens with Zoom connected.
+  // Reset state whenever the dialog opens so stale results never show.
   useEffect(() => {
-    if (isOpen) setTab(zoomConnected ? 'zoom' : 'file');
+    if (!isOpen) return;
+    setTab(zoomConnected ? 'zoom' : 'file');
+    setLog([]);
+    setOutcome(null);
+    setRunning(false);
   }, [isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!isOpen) return null;

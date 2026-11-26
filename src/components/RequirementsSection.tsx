@@ -47,6 +47,7 @@ export const RequirementsSection: React.FC<Props> = ({ agentConfig, agentLabel, 
   const [settingUp, setSettingUp] = useState(false);
   const [setupError, setSetupError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [autoGroupPending, setAutoGroupPending] = useState(false);
   const [retryFeature, setRetryFeature] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ ok: boolean; text: string } | null>(null);
   const [newTitle, setNewTitle] = useState('');
@@ -307,7 +308,7 @@ export const RequirementsSection: React.FC<Props> = ({ agentConfig, agentLabel, 
             <button onClick={() => setTab('eps')} className={secondary}>EPS</button>
             <button onClick={() => setTab('settings')} className={secondary}><Settings size={14} /> Settings</button>
             <button
-              onClick={() => { setRetryFeature(null); setCreateOpen(true); }}
+              onClick={() => { setRetryFeature(null); setAutoGroupPending(false); setCreateOpen(true); }}
               disabled={!doc || buildable === 0}
               title={buildable === 0 ? 'Accept at least one requirement that isn’t already in a feature' : undefined}
               className={primary}
@@ -377,7 +378,15 @@ export const RequirementsSection: React.FC<Props> = ({ agentConfig, agentLabel, 
         llmLabel={llmLabel}
         blocker={blocker}
         onClose={() => setImportOpen(false)}
-        onImported={async (id, d) => { await loadSets(); setSetId(id); setDoc(d); }}
+        onImported={async (id, d) => {
+          await loadSets();
+          setSetId(id);
+          setDoc(d);
+          setImportOpen(false);
+          setRetryFeature(null);
+          setAutoGroupPending(true);
+          setCreateOpen(true);
+        }}
         onOpenSettings={() => { setImportOpen(false); setTab('settings'); }}
       />
 
@@ -390,9 +399,10 @@ export const RequirementsSection: React.FC<Props> = ({ agentConfig, agentLabel, 
           agentLabel={agentLabel}
           llmLabel={llmLabel}
           retryFeature={retryFeature}
-          onClose={() => { setCreateOpen(false); setRetryFeature(null); }}
+          autoGroup={autoGroupPending}
+          onClose={() => { setCreateOpen(false); setRetryFeature(null); setAutoGroupPending(false); }}
           onFinished={afterFeatures}
-          onOpenFeature={f => { setCreateOpen(false); onOpenFeature(f); }}
+          onOpenFeature={f => { setCreateOpen(false); setAutoGroupPending(false); onOpenFeature(f); }}
         />
       )}
     </div>

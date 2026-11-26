@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import dynamic from 'next/dynamic';
 
 const TerminalPanel = dynamic(() => import('@/components/TerminalPanel'), {
@@ -79,6 +79,40 @@ export default function Dashboard() {
   const [commitFeature, setCommitFeature] = useState<string | null>(null);
   const [browserTestStatus, setBrowserTestStatus] = useState<BrowserTestStatus | null>(null);
   const [browserTestResult, setBrowserTestResult] = useState<BrowserTestResult | null>(null);
+
+  // Draggable bottom-panel resize
+  const [bottomPanelPct, setBottomPanelPct] = useState(40);
+  const splitContainerRef = useRef<HTMLDivElement>(null);
+  const isDraggingRef = useRef(false);
+
+  const handleResizeMouseDown = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    isDraggingRef.current = true;
+    document.body.style.cursor = 'row-resize';
+    document.body.style.userSelect = 'none';
+  }, []);
+
+  useEffect(() => {
+    const onMouseMove = (e: MouseEvent) => {
+      if (!isDraggingRef.current || !splitContainerRef.current) return;
+      const rect = splitContainerRef.current.getBoundingClientRect();
+      const offsetFromBottom = rect.bottom - e.clientY;
+      const pct = (offsetFromBottom / rect.height) * 100;
+      setBottomPanelPct(Math.min(85, Math.max(15, pct)));
+    };
+    const onMouseUp = () => {
+      if (!isDraggingRef.current) return;
+      isDraggingRef.current = false;
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    };
+    document.addEventListener('mousemove', onMouseMove);
+    document.addEventListener('mouseup', onMouseUp);
+    return () => {
+      document.removeEventListener('mousemove', onMouseMove);
+      document.removeEventListener('mouseup', onMouseUp);
+    };
+  }, []);
 
   const { theme, handleToggleTheme } = useDarkMode();
   const { isSidebarCollapsed, handleToggleSidebar } = useSidebar();
@@ -584,10 +618,10 @@ export default function Dashboard() {
         <main className="flex-1 flex flex-col min-w-0 overflow-hidden bg-white dark:bg-black relative">
 
           {/* Split Area: Top (Visual Board), Bottom (Editor or Console) */}
-          <div className="flex-1 flex flex-col min-h-0">
+          <div ref={splitContainerRef} className="flex-1 flex flex-col min-h-0">
             {/* Visualizer Area (Kanban / DAG Map / Getting Started) */}
             {!isEditorMaximized && (
-              <div className="flex-1 min-h-[50%] relative">
+              <div className="flex-1 min-h-0 relative">
                 {showGettingStarted && section === 'workflow' ? (
                   <GettingStartedGuide
                     hasFeatures={hasFeatures}
@@ -650,8 +684,21 @@ export default function Dashboard() {
               </div>
             )}
 
+            {/* Drag handle to resize the bottom panel */}
+            {!isEditorMaximized && (
+              <div
+                onMouseDown={handleResizeMouseDown}
+                className="shrink-0 h-1.5 cursor-row-resize border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 hover:bg-zinc-200 dark:hover:bg-zinc-800 active:bg-zinc-300 dark:active:bg-zinc-700 transition-colors group flex items-center justify-center"
+              >
+                <div className="w-8 h-0.5 rounded-full bg-zinc-300 dark:bg-zinc-700 group-hover:bg-zinc-400 dark:group-hover:bg-zinc-500 transition-colors" />
+              </div>
+            )}
+
             {/* Split panel: Content Editor, Terminal log console, or Full Terminal */}
-            <div className={`flex flex-col min-h-0 pb-2 bg-white dark:bg-black transition-all duration-300 ${isEditorMaximized ? 'flex-1 h-full' : 'h-[40%] border-t border-zinc-200 dark:border-zinc-800'}`}>
+            <div
+              className={`flex flex-col min-h-0 pb-2 bg-white dark:bg-black ${isEditorMaximized ? 'flex-1 h-full' : ''}`}
+              style={isEditorMaximized ? undefined : { height: `${bottomPanelPct}%` }}
+            >
               {/* Tab Header for lower split */}
               <div className="flex justify-between items-center px-4 py-2 border-b border-zinc-150 dark:border-zinc-900 bg-zinc-50/70 dark:bg-zinc-950/20 shrink-0">
                 <div className="flex gap-4">

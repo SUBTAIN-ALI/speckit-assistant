@@ -18,6 +18,8 @@ type Props = {
   llmLabel: string | null;
   // Regenerate the spec of an already-created feature instead of creating new ones.
   retryFeature?: string | null;
+  // Skip the select step: auto-select all candidates and trigger AI grouping.
+  autoGroup?: boolean;
   onClose: () => void;
   onFinished: (state: WorkflowState | undefined) => void;
   onOpenFeature: (feature: string) => void;
@@ -32,7 +34,7 @@ const MAX_LOG = 6000;
 const BYPASS_PROMPT = /bypass\s*permissions\s*mode[\s\S]*accept/i;
 
 export const CreateFeaturesModal: React.FC<Props> = ({
-  isOpen, setId, doc, agentConfig, agentLabel, llmLabel, retryFeature, onClose, onFinished, onOpenFeature,
+  isOpen, setId, doc, agentConfig, agentLabel, llmLabel, retryFeature, autoGroup, onClose, onFinished, onOpenFeature,
 }) => {
   // Won't-have items were explicitly ruled out in the meeting: never built.
   const candidates = useMemo(() => doc.requirements.filter(r => !r.feature && r.status !== 'rejected' && r.priority !== 'wont'), [doc]);
@@ -55,9 +57,16 @@ export const CreateFeaturesModal: React.FC<Props> = ({
     setError(null);
     setFinished(false);
     setRuns([]);
+    setGroups([]);
+    setUnassigned([]);
     if (retryFeature) {
       setStep('run');
       run(null, retryFeature);
+    } else if (autoGroup && candidates.length > 0) {
+      setSelected(new Set(candidates.map(r => r.id)));
+      setMode('ai');
+      setStep('review');
+      fetchGrouping(candidates.map(r => r.id));
     } else {
       setStep('select');
       setSelected(new Set(candidates.filter(r => r.status === 'accepted').map(r => r.id)));
@@ -72,19 +81,10 @@ export const CreateFeaturesModal: React.FC<Props> = ({
     onClose();
   };
 
-  // ---------- step 1 → 2 ----------
-  const toReview = async () => {
-    setError(null);
-    const ids = candidates.filter(r => selected.has(r.id)).map(r => r.id);
-    if (ids.length === 0) return setError('Select at least one requirement.');
-    if (mode === 'single') {
-      const title = doc.meta.title || doc.meta.meetingTopic || 'New feature';
-      setGroups([{ name: slugify(title) || 'feature', title, requirementIds: ids }]);
-      setUnassigned([]);
-      setStep('review');
-      return;
-    }
+  // ---------- AI grouping ----------
+  const fetchGrouping = async (ids: string[]) => {
     setBusy(true);
+    setError(null);
     try {
       const res = await fetch('/api/requirements/grouping', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ set: setId, ids }),
@@ -96,9 +96,24 @@ export const CreateFeaturesModal: React.FC<Props> = ({
       setStep('review');
     } catch (err: any) {
       setError(err.message);
+      setStep('select');
     } finally {
       setBusy(false);
     }
+  };
+
+  // ---------- step 1 → 2 ----------
+  const toReview = async () => {
+    const ids = candidates.filter(r => selected.has(r.id)).map(r => r.id);
+    if (ids.length === 0) return setError('Select at least one requirement.');
+    if (mode === 'single') {
+      const title = doc.meta.title || doc.meta.meetingTopic || 'New feature';
+      setGroups([{ name: slugify(title) || 'feature', title, requirementIds: ids }]);
+      setUnassigned([]);
+      setStep('review');
+      return;
+    }
+    await fetchGrouping(ids);
   };
 
   // ---------- step 2 editing ----------
@@ -206,12 +221,16 @@ export const CreateFeaturesModal: React.FC<Props> = ({
               <GitBranch size={15} /> {retryFeature ? `Generate spec for ${retryFeature}` : 'Create features from requirements'}
             </h3>
             <p className="text-[11px] text-zinc-500 mt-0.5 flex items-center gap-1.5">
-              {!retryFeature && <>
+              {!retryFeature && (autoGroup && step !== 'select' ? <>
+                <span className={step === 'review' ? 'font-semibold text-zinc-800 dark:text-zinc-200' : ''}>1 Review features</span><ArrowRight size={10} />
+                <span className={step === 'run' ? 'font-semibold text-zinc-800 dark:text-zinc-200' : ''}>2 Generate specs</span>
+                <span className="mx-1">·</span>
+              </> : <>
                 <span className={step === 'select' ? 'font-semibold text-zinc-800 dark:text-zinc-200' : ''}>1 Select</span><ArrowRight size={10} />
                 <span className={step === 'review' ? 'font-semibold text-zinc-800 dark:text-zinc-200' : ''}>2 Review features</span><ArrowRight size={10} />
                 <span className={step === 'run' ? 'font-semibold text-zinc-800 dark:text-zinc-200' : ''}>3 Generate specs</span>
                 <span className="mx-1">·</span>
-              </>}
+              </>)}
               <Bot size={11} /> specs written by Spec Kit via <b>{agentLabel}</b>
             </p>
           </div>
@@ -265,39 +284,46 @@ export const CreateFeaturesModal: React.FC<Props> = ({
           )}
 
           {step === 'review' && (
-            <>
-              <p className="text-[11px] text-zinc-500">Each feature gets its own <span className="font-mono">specs/NNN-name/</span> folder and spec. Rename, move requirements between features, or leave some out.</p>
-              {groups.map((g, i) => (
-                <section key={i} className="p-3 rounded-lg border border-zinc-200 dark:border-zinc-800">
-                  <div className="flex items-center gap-2">
-                    <input aria-label={`Feature ${i + 1} title`} value={g.title} onChange={e => updateGroup(i, { title: e.target.value })} className={`${inputCls} flex-1 font-semibold`} />
-                    <span className="text-[10px] font-mono text-zinc-400">specs/NNN-</span>
-                    <input aria-label={`Feature ${i + 1} folder name`} value={g.name} onChange={e => updateGroup(i, { name: e.target.value })} onBlur={e => updateGroup(i, { name: slugify(e.target.value) })} className={`${inputCls} w-44 font-mono`} />
-                    <button onClick={() => removeGroup(i)} className="p-1.5 rounded text-zinc-400 hover:text-red-500" title="Remove feature" aria-label={`Remove feature ${i + 1}`}><Trash2 size={13} /></button>
-                  </div>
-                  {g.summary && <p className="mt-1.5 text-[11px] text-zinc-500">{g.summary}</p>}
-                  <ul className="mt-2 space-y-1">
-                    {g.requirementIds.map(id => byId.get(id) && (
-                      <li key={id} className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-zinc-50 dark:bg-zinc-900/60">
-                        <ReqLine r={byId.get(id)!} /><MoveSelect id={id} current={i} />
-                      </li>
-                    ))}
-                    {g.requirementIds.length === 0 && <li className="text-[11px] text-amber-600 px-2">No requirements — move some here or remove this feature.</li>}
-                  </ul>
-                </section>
-              ))}
-              {unassigned.length > 0 && (
-                <section className="p-3 rounded-lg border border-dashed border-zinc-300 dark:border-zinc-700">
-                  <p className="text-[11px] font-semibold text-zinc-600 dark:text-zinc-400 mb-1.5">Not included ({unassigned.length})</p>
-                  <ul className="space-y-1">
-                    {unassigned.map(id => byId.get(id) && (
-                      <li key={id} className="flex items-center justify-between gap-2 px-2 py-1"><ReqLine r={byId.get(id)!} /><MoveSelect id={id} current={-1} /></li>
-                    ))}
-                  </ul>
-                </section>
-              )}
-              <button onClick={() => setGroups(gs => [...gs, { name: 'new-feature', title: 'New feature', requirementIds: [] }])} className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-600 dark:text-zinc-400 hover:underline"><Plus size={12} /> Add feature</button>
-            </>
+            busy ? (
+              <div className="flex flex-col items-center justify-center py-10 gap-3">
+                <Loader2 size={24} className="animate-spin text-blue-500" />
+                <p className="text-xs text-zinc-500">Grouping {candidates.length} requirements into features…</p>
+              </div>
+            ) : (
+              <>
+                <p className="text-[11px] text-zinc-500">Each feature gets its own <span className="font-mono">specs/NNN-name/</span> folder and spec. Rename, move requirements between features, or leave some out.</p>
+                {groups.map((g, i) => (
+                  <section key={i} className="p-3 rounded-lg border border-zinc-200 dark:border-zinc-800">
+                    <div className="flex items-center gap-2">
+                      <input aria-label={`Feature ${i + 1} title`} value={g.title} onChange={e => updateGroup(i, { title: e.target.value })} className={`${inputCls} flex-1 font-semibold`} />
+                      <span className="text-[10px] font-mono text-zinc-400">specs/NNN-</span>
+                      <input aria-label={`Feature ${i + 1} folder name`} value={g.name} onChange={e => updateGroup(i, { name: e.target.value })} onBlur={e => updateGroup(i, { name: slugify(e.target.value) })} className={`${inputCls} w-44 font-mono`} />
+                      <button onClick={() => removeGroup(i)} className="p-1.5 rounded text-zinc-400 hover:text-red-500" title="Remove feature" aria-label={`Remove feature ${i + 1}`}><Trash2 size={13} /></button>
+                    </div>
+                    {g.summary && <p className="mt-1.5 text-[11px] text-zinc-500">{g.summary}</p>}
+                    <ul className="mt-2 space-y-1">
+                      {g.requirementIds.map(id => byId.get(id) && (
+                        <li key={id} className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-zinc-50 dark:bg-zinc-900/60">
+                          <ReqLine r={byId.get(id)!} /><MoveSelect id={id} current={i} />
+                        </li>
+                      ))}
+                      {g.requirementIds.length === 0 && <li className="text-[11px] text-amber-600 px-2">No requirements — move some here or remove this feature.</li>}
+                    </ul>
+                  </section>
+                ))}
+                {unassigned.length > 0 && (
+                  <section className="p-3 rounded-lg border border-dashed border-zinc-300 dark:border-zinc-700">
+                    <p className="text-[11px] font-semibold text-zinc-600 dark:text-zinc-400 mb-1.5">Not included ({unassigned.length})</p>
+                    <ul className="space-y-1">
+                      {unassigned.map(id => byId.get(id) && (
+                        <li key={id} className="flex items-center justify-between gap-2 px-2 py-1"><ReqLine r={byId.get(id)!} /><MoveSelect id={id} current={-1} /></li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+                <button onClick={() => setGroups(gs => [...gs, { name: 'new-feature', title: 'New feature', requirementIds: [] }])} className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-600 dark:text-zinc-400 hover:underline"><Plus size={12} /> Add feature</button>
+              </>
+            )
           )}
 
           {step === 'run' && (
@@ -332,7 +358,7 @@ export const CreateFeaturesModal: React.FC<Props> = ({
 
         <div className="flex justify-between gap-2 px-5 py-4 border-t border-zinc-200 dark:border-zinc-800">
           <div>
-            {step === 'review' && <button onClick={() => setStep('select')} className="px-3 py-2 rounded-lg text-xs font-semibold text-zinc-600 dark:text-zinc-400 hover:underline">← Back</button>}
+            {step === 'review' && !busy && <button onClick={() => setStep('select')} className="px-3 py-2 rounded-lg text-xs font-semibold text-zinc-600 dark:text-zinc-400 hover:underline">← Back</button>}
           </div>
           <div className="flex gap-2">
             <button onClick={close} className="px-3 py-2 rounded-lg text-xs font-semibold border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-900">
@@ -343,7 +369,7 @@ export const CreateFeaturesModal: React.FC<Props> = ({
                 {busy && <Loader2 size={13} className="animate-spin" />} {busy ? 'Suggesting features…' : 'Next'}
               </button>
             )}
-            {step === 'review' && (
+            {step === 'review' && !busy && (
               <button onClick={() => run(groups)} disabled={!!reviewProblem} title={reviewProblem ?? undefined} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-black dark:bg-white text-white dark:text-black hover:opacity-90 disabled:opacity-40">
                 <GitBranch size={13} /> Create {groups.length} feature{groups.length === 1 ? '' : 's'}
               </button>
