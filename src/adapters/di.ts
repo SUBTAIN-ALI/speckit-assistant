@@ -27,6 +27,7 @@ import { createChatLlmClient } from './secondary/llm/chat';
 import { FSEpsStore } from './secondary/eps/FSEpsStore';
 import { EpsMcpGateway } from './secondary/eps/EpsMcpGateway';
 import { EpsService } from '../domain/services/EpsService';
+import { initEpsSyncScheduler } from './epsSyncScheduler';
 
 const workspaceRepo = new FSWorkspaceRepository();
 const credentialStore = new FSCredentialStore();
@@ -66,6 +67,7 @@ export const requirementsService = new RequirementsService(workspaceRepo, async 
 });
 const epsStore = new FSEpsStore();
 export const epsService = new EpsService(epsStore, epsStore, new EpsMcpGateway(epsStore), requirementsService, workspaceRepo);
+initEpsSyncScheduler((ws) => epsService.pushProgress(ws));
 // The bundled meetings extension, run by the active agent (the default engine).
 export const meetingAgentRunner = new MeetingAgentRunner(agentRepository, mcpConfig, extensionRepository, agentRunner);
 export const meetingImportService = new MeetingImportService(

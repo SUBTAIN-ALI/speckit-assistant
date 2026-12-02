@@ -48,6 +48,7 @@ export const RequirementsSection: React.FC<Props> = ({ agentConfig, agentLabel, 
   const [setupError, setSetupError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [autoGroupPending, setAutoGroupPending] = useState(false);
+  const [autoRunPending, setAutoRunPending] = useState(false);
   const [retryFeature, setRetryFeature] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ ok: boolean; text: string } | null>(null);
   const [newTitle, setNewTitle] = useState('');
@@ -228,11 +229,24 @@ export const RequirementsSection: React.FC<Props> = ({ agentConfig, agentLabel, 
   const secondary = `${btn} border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-900`;
   const primary = `${btn} bg-black dark:bg-white text-white dark:text-black hover:opacity-90`;
 
-  if (tab === 'eps') return <EpsPanel onBack={() => { setTab('requirements'); void loadSets(); if (setId) void loadDoc(setId); }} onOpenList={id => { setTab('requirements'); void loadSets(); setSetId(id); void loadDoc(id); }} />;
+  if (tab === 'eps') return <EpsPanel onBack={() => { setTab('requirements'); void loadSets(); if (setId) void loadDoc(setId); }} onOpenList={id => { setTab('requirements'); void loadSets(); setSetId(id); void loadDoc(id); }} onFastTrack={async id => {
+    setTab('requirements');
+    await loadSets();
+    setSetId(id);
+    const res = await fetch(`/api/requirements?${new URLSearchParams({ set: id })}`);
+    const data = await res.json();
+    if (res.ok && data.doc) {
+      setDoc(data.doc);
+      setRetryFeature(null);
+      setAutoGroupPending(false);
+      setAutoRunPending(true);
+      setCreateOpen(true);
+    }
+  }} />;
 
   if (tab === 'settings') {
     return (
-      <div className="w-full h-full overflow-y-auto px-8 py-6">
+      <div className="w-full h-full overflow-y-auto px-4 md:px-8 py-6">
         <div className="flex flex-wrap items-start justify-between gap-3 mb-5">
           <div>
             <h2 className="text-lg font-bold text-zinc-900 dark:text-white flex items-center gap-2"><Settings size={18} /> Requirements settings</h2>
@@ -249,7 +263,7 @@ export const RequirementsSection: React.FC<Props> = ({ agentConfig, agentLabel, 
   return (
     <div className="w-full h-full flex overflow-hidden">
       {/* Requirement lists (one per meeting) */}
-      <aside className="w-64 shrink-0 border-r border-zinc-200 dark:border-zinc-800 overflow-y-auto p-3 bg-zinc-50/50 dark:bg-zinc-950">
+      <aside className="w-48 md:w-64 shrink-0 border-r border-zinc-200 dark:border-zinc-800 overflow-y-auto p-3 bg-zinc-50/50 dark:bg-zinc-950">
         <div className="flex items-center justify-between px-1 mb-2">
           <span className="text-[11px] font-bold uppercase tracking-wide text-zinc-500">Meetings & lists</span>
           <button onClick={() => setCreatingList(c => !c)} className="p-1 rounded text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100" title="New list (write requirements by hand)" aria-label="New list"><Plus size={14} /></button>
@@ -286,7 +300,7 @@ export const RequirementsSection: React.FC<Props> = ({ agentConfig, agentLabel, 
       </aside>
 
       {/* Selected list */}
-      <div className="flex-1 overflow-y-auto px-8 py-6 min-w-0">
+      <div className="flex-1 overflow-y-auto px-4 md:px-8 py-6 min-w-0">
         <div className="flex flex-wrap items-start justify-between gap-3 mb-5">
           <div className="min-w-0">
             <h2 className="text-lg font-bold text-zinc-900 dark:text-white flex items-center gap-2"><ClipboardList size={18} /> <span className="truncate">{current?.title ?? 'Requirements'}</span></h2>
@@ -308,7 +322,7 @@ export const RequirementsSection: React.FC<Props> = ({ agentConfig, agentLabel, 
             <button onClick={() => setTab('eps')} className={secondary}>EPS</button>
             <button onClick={() => setTab('settings')} className={secondary}><Settings size={14} /> Settings</button>
             <button
-              onClick={() => { setRetryFeature(null); setAutoGroupPending(false); setCreateOpen(true); }}
+              onClick={() => { setRetryFeature(null); setAutoGroupPending(false); setAutoRunPending(false); setCreateOpen(true); }}
               disabled={!doc || buildable === 0}
               title={buildable === 0 ? 'Accept at least one requirement that isn’t already in a feature' : undefined}
               className={primary}
@@ -400,9 +414,10 @@ export const RequirementsSection: React.FC<Props> = ({ agentConfig, agentLabel, 
           llmLabel={llmLabel}
           retryFeature={retryFeature}
           autoGroup={autoGroupPending}
-          onClose={() => { setCreateOpen(false); setRetryFeature(null); setAutoGroupPending(false); }}
+          autoRun={autoRunPending}
+          onClose={() => { setCreateOpen(false); setRetryFeature(null); setAutoGroupPending(false); setAutoRunPending(false); }}
           onFinished={afterFeatures}
-          onOpenFeature={f => { setCreateOpen(false); setAutoGroupPending(false); onOpenFeature(f); }}
+          onOpenFeature={f => { setCreateOpen(false); setAutoGroupPending(false); setAutoRunPending(false); onOpenFeature(f); }}
         />
       )}
     </div>

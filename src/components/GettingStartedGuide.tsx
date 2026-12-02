@@ -110,7 +110,7 @@ export const GettingStartedGuide: React.FC<Props> = ({
   };
 
   return (
-    <div className="flex items-center justify-center h-full p-6">
+    <div className="flex items-center justify-center h-full p-4 md:p-6">
       <div className="w-full max-w-2xl">
         {/* Header */}
         <div className="text-center mb-8">
@@ -128,9 +128,9 @@ export const GettingStartedGuide: React.FC<Props> = ({
         </div>
 
         {/* Steps + Content */}
-        <div className="flex gap-6">
+        <div className="flex flex-col md:flex-row gap-4 md:gap-6">
           {/* Step list (left rail) */}
-          <div className="w-48 shrink-0 space-y-1">
+          <div className="md:w-48 md:shrink-0 flex md:flex-col gap-1 overflow-x-auto md:overflow-x-visible">
             {STEPS.map((step) => {
               const status = getStepStatus(step.id);
               const isSelected = selectedStep === step.id;

@@ -35,7 +35,7 @@ export const McpPanel: React.FC<McpPanelProps> = ({ mcpFile, onSave }) => {
     s.transport === 'stdio' ? `${s.command || ''} ${(s.args || []).join(' ')}`.trim() : s.url || '';
 
   return (
-    <div className="w-full h-full overflow-y-auto px-8 py-6">
+    <div className="w-full h-full overflow-y-auto px-4 md:px-8 py-6">
       <div className="flex items-center justify-between mb-4">
         <div>
           <h2 className="text-lg font-bold text-zinc-900 dark:text-white flex items-center gap-2">

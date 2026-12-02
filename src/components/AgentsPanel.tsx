@@ -142,7 +142,7 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({
   };
 
   return (
-    <div className="w-full h-full overflow-y-auto px-8 py-6">
+    <div className="w-full h-full overflow-y-auto px-4 md:px-8 py-6">
       {/* Agents */}
       <div className="flex items-center justify-between mb-4">
         <div>

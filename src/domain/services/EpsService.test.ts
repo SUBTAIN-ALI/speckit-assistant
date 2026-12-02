@@ -109,6 +109,24 @@ describe('EPS synchronization', () => {
     workflow.features[0].phases[0].status = 'approved'; workflow.features[0].phases[0].stale = true;
     await service.sync('/project'); expect(remote.stage).toBe('ai_dev');
   });
+  it('reports failed phase as blocked in velocity', async () => {
+    const set = await importOne(); await link(set);
+    workflow.features[0].phases = [
+      { phase: 'specification', status: 'approved', filePath: null, content: null },
+      { phase: 'planning', status: 'failed', filePath: null, content: null },
+    ];
+    await service.sync('/project');
+    expect(remote.velocity).toBe('Blocked: planning failed');
+  });
+  it('reports stopped by developer when all phases reset to idle after a failure', async () => {
+    const set = await importOne(); await link(set);
+    workflow.features[0].phases = [{ phase: 'planning', status: 'failed', filePath: null, content: null }];
+    await service.sync('/project');
+    expect(remote.velocity).toBe('Blocked: planning failed');
+    workflow.features[0].phases = [{ phase: 'planning', status: 'idle', filePath: null, content: null }];
+    await service.sync('/project');
+    expect(remote.velocity).toBe('Stopped by developer');
+  });
   it('pauses linked work for questions and applies an owner answer exactly once', async () => {
     const set = await importOne(); await link(set);
     await expect(service.postMessage('/project', ID, 'question', 'Which format?')).rejects.toThrow(/current feature run/);
@@ -182,5 +200,29 @@ describe('EPS synchronization', () => {
     await service.report('/project', ID, { checks: { docs: true }, evidence: 'Reviewed docs' });
     const state = await service.view('/project'); expect(state.outbox.map(o => o.tool)).toEqual(['update_status', 'set_compliance']);
     expect(state.outbox[0].args.manifest).toMatchObject({ evidence: 'Reviewed docs' });
+  });
+  it('pushProgress sends update_status without remote fetches', async () => {
+    const set = await importOne(); await link(set);
+    workspace.files.set('specs/001-export/tasks.md', '- [x] T001\n- [ ] T002');
+    vi.mocked(gateway.call).mockClear();
+    await service.pushProgress('/project');
+    const calls = vi.mocked(gateway.call).mock.calls;
+    expect(calls.some(c => c[1] === 'list_released_requirements')).toBe(false);
+    expect(calls.some(c => c[1] === 'get_requirement')).toBe(false);
+    expect(calls.some(c => c[1] === 'get_messages')).toBe(false);
+    expect(calls.some(c => c[1] === 'update_status')).toBe(true);
+  });
+  it('pushProgress is a no-op with no bindings', async () => {
+    vi.mocked(gateway.call).mockClear();
+    await service.pushProgress('/project');
+    expect(gateway.call).not.toHaveBeenCalled();
+  });
+  it('pushProgress deduplicates unchanged state', async () => {
+    const set = await importOne(); await link(set);
+    workspace.files.set('specs/001-export/tasks.md', '- [x] T001\n- [ ] T002');
+    await service.pushProgress('/project');
+    vi.mocked(gateway.call).mockClear();
+    await service.pushProgress('/project');
+    expect(vi.mocked(gateway.call).mock.calls.filter(c => c[1] === 'update_status')).toHaveLength(0);
   });
 });

@@ -136,7 +136,7 @@ export const MeetingImportModal: React.FC<Props> = ({ isOpen, zoomConnected, llm
   const inputCls = 'w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/40';
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-6" role="dialog" aria-modal="true" aria-labelledby="import-title" onKeyDown={e => { if (e.key === 'Escape' && !running) close(); }}>
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-3 md:p-6" role="dialog" aria-modal="true" aria-labelledby="import-title" onKeyDown={e => { if (e.key === 'Escape' && !running) close(); }}>
       <div className="w-full max-w-lg rounded-xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 shadow-xl">
         <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-200 dark:border-zinc-800">
           <div>

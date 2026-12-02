@@ -209,6 +209,24 @@ export class EpsService {
     }
   }
 
+  async pushProgress(ws: string) {
+    return this.store.exclusive(ws, async () => {
+      const state = await this.store.load(ws);
+      if (state.authBlocked || !state.bindings.length) return;
+      try {
+        for (const b of state.bindings) {
+          if (b.unavailable) continue;
+          await this.captureProgress(ws, state, b);
+        }
+        await this.flush(ws, state);
+        await this.store.save(ws, state);
+      } catch (error) {
+        state.error = errorMessage(error);
+        await this.store.save(ws, state);
+      }
+    });
+  }
+
   private async flush(ws: string, state: EpsState, messagesOnly = false) {
     // A process may have stopped after sending, before recording the response.
     for (const item of state.outbox) if (item.state === 'sending') item.state = item.tool === 'post_message' ? 'uncertain' : 'pending';
@@ -294,12 +312,28 @@ export class EpsService {
     if (!feature) return;
     const impl = feature.phases.find(p => p.phase === 'implementation');
     const ready = impl?.status === 'approved' && !feature.phases.some(p => p.stale || p.status === 'failed') && !impl.personas?.some(p => p.status !== 'passed');
-    const started = impl && impl.status !== 'idle';
-    const suggested: EpsStage = ready ? 'uat' : started ? 'ai_dev' : 'plan_review';
+    const implStarted = impl && impl.status !== 'idle';
+    const done = (s: string) => s === 'approved' || s === 'skipped';
+    const failedPhase = feature.phases.find(p => p.status === 'failed');
+    const currentPhase = feature.phases.find(p => !done(p.status));
+    const phaseToStage: Record<string, EpsStage> = { specification: 'spec', clarification: 'spec', planning: 'plan_review', checklist: 'plan_review', tasks: 'ai_dev', analyze: 'ai_dev', taskstoissues: 'ai_dev', implementation: 'ai_dev' };
+    const suggested: EpsStage = ready ? 'uat' : implStarted ? 'ai_dev' : currentPhase ? (phaseToStage[currentPhase.phase] ?? 'requirement') : 'requirement';
     const stage = EPS_STAGES.indexOf(b.requirement.stage) > EPS_STAGES.indexOf(suggested) ? b.requirement.stage : suggested;
     const tasks = (await this.workspace.readFile(ws, `specs/${local.feature}/tasks.md`)).match(/^\s*-\s+\[[ xX]\].*$/gm) ?? [];
     const completed = tasks.filter(t => /\[[xX]\]/.test(t)).length;
-    const velocity = tasks.length ? `${Math.floor(completed / tasks.length * 100)}% (${completed}/${tasks.length} tasks)` : 'Planning';
+    const allIdle = feature.phases.length > 0 && feature.phases.every(p => p.status === 'idle');
+    let velocity: string;
+    if (failedPhase) {
+      velocity = `Blocked: ${failedPhase.phase} failed`;
+    } else if (allIdle && b.requirement.velocity && /Blocked:|failed/.test(b.requirement.velocity)) {
+      velocity = 'Stopped by developer';
+    } else if (tasks.length) {
+      velocity = `${Math.floor(completed / tasks.length * 100)}% (${completed}/${tasks.length} tasks)`;
+    } else if (currentPhase) {
+      velocity = `${currentPhase.phase} (${currentPhase.status})`;
+    } else {
+      velocity = 'Planning';
+    }
     const manifest = {
       ...b.requirement.sdlcManifest,
       specRabbit: { feature: local.feature, requirementId: local.id, phases: feature.phases.map(p => ({ phase: p.phase, status: p.status, stale: !!p.stale })),
@@ -316,5 +350,8 @@ export class EpsService {
     item.automatic = true;
     if (previous) { item.nextAttempt = previous.nextAttempt; item.attempts = previous.attempts; }
     b.lastReport = report;
+    b.requirement.stage = stage;
+    b.requirement.velocity = velocity;
+    b.requirement.sdlcManifest = manifest;
   }
 }

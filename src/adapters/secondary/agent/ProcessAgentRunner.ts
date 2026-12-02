@@ -265,8 +265,9 @@ export class ProcessAgentRunner implements AgentRunnerPort {
     const { workspacePath, procKey, doneTag, agentConfig, fullPrompt, onData, onCost } =
       opts;
     const { cmd, args, stdin } = this.buildSpawnArgs(agentConfig, fullPrompt, opts.restricted, opts.interactive);
-    // Print-mode Claude streams JSON events; render them as readable log lines.
-    const stream = agentConfig.agentType === "claude" && !opts.interactive ? new ClaudeStreamRenderer() : null;
+    // Print-mode Claude and Codex stream JSON events; render them as readable log lines.
+    const jsonAgent = agentConfig.agentType === "claude" || agentConfig.agentType === "openai";
+    const stream = jsonAgent && !opts.interactive ? new ClaudeStreamRenderer() : null;
     // Only await when a provider is configured, so runs without one still
     // spawn synchronously (callers may stop/write to the process right away).
     let extraEnv: Record<string, string> = {};

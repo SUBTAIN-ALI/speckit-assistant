@@ -395,7 +395,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
           )}
 
           {/* Editor Body */}
-          <div className="flex-1 flex overflow-hidden min-h-0">
+          <div className="flex-1 flex flex-col lg:flex-row overflow-hidden min-h-0">
             {/* Edit Panel */}
             {(mode === 'edit' || mode === 'split') && (
               <textarea

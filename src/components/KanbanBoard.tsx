@@ -287,7 +287,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
       </div>
 
       {/* Columns wrapper */}
-      <div className="flex-1 flex gap-4 px-6 pb-6 overflow-x-auto min-h-0">
+      <div className="flex-1 flex gap-4 px-4 md:px-6 pb-6 overflow-x-auto min-h-0 snap-x snap-mandatory sm:snap-none">
         {(['specification', 'clarification', 'planning', 'checklist', 'tasks', 'analyze', 'taskstoissues', 'implementation', 'completed'] as const).map(colKey => {
           const colFeatures = state.features.filter(f => getFeatureColumn(f) === colKey);
           
@@ -298,7 +298,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
               onDragEnter={(e) => handleDragEnter(e, colKey)}
               onDragLeave={handleDragLeave}
               onDrop={(e) => handleDrop(e, colKey)}
-              className={`flex flex-col flex-shrink-0 w-72 h-full border rounded-lg overflow-hidden transition-all duration-200 ${
+              className={`flex flex-col flex-shrink-0 w-72 h-full border rounded-lg overflow-hidden transition-all duration-200 snap-start ${
                 dragOverCol === colKey
                   ? 'border-dashed border-zinc-400 dark:border-zinc-500 bg-zinc-100/70 dark:bg-zinc-900/40 ring-1 ring-zinc-400 dark:ring-zinc-500'
                   : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/20'

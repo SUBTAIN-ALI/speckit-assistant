@@ -1,7 +1,11 @@
-export const EPS_ENDPOINTS = {
+const EPS_DEFAULT_ENDPOINTS = {
   staging: 'https://stagingapi.coastlineeps.com/mcp',
   production: 'https://prodapi.coastlineeps.com/mcp',
 } as const;
+export const EPS_ENDPOINTS = {
+  staging: process.env.EPS_MCP_URL_STAGING || EPS_DEFAULT_ENDPOINTS.staging,
+  production: process.env.EPS_MCP_URL_PRODUCTION || EPS_DEFAULT_ENDPOINTS.production,
+};
 export type EpsEnvironment = keyof typeof EPS_ENDPOINTS;
 export const EPS_STAGES = ['requirement', 'spec', 'plan_review', 'ai_dev', 'uat', 'prod'] as const;
 export type EpsStage = typeof EPS_STAGES[number];

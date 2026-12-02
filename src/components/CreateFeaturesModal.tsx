@@ -20,6 +20,9 @@ type Props = {
   retryFeature?: string | null;
   // Skip the select step: auto-select all candidates and trigger AI grouping.
   autoGroup?: boolean;
+  // Skip all steps: create a single feature from all accepted requirements and
+  // immediately start spec generation (used by EPS fast-track import).
+  autoRun?: boolean;
   onClose: () => void;
   onFinished: (state: WorkflowState | undefined) => void;
   onOpenFeature: (feature: string) => void;
@@ -34,7 +37,7 @@ const MAX_LOG = 6000;
 const BYPASS_PROMPT = /bypass\s*permissions\s*mode[\s\S]*accept/i;
 
 export const CreateFeaturesModal: React.FC<Props> = ({
-  isOpen, setId, doc, agentConfig, agentLabel, llmLabel, retryFeature, autoGroup, onClose, onFinished, onOpenFeature,
+  isOpen, setId, doc, agentConfig, agentLabel, llmLabel, retryFeature, autoGroup, autoRun, onClose, onFinished, onOpenFeature,
 }) => {
   // Won't-have items were explicitly ruled out in the meeting: never built.
   const candidates = useMemo(() => doc.requirements.filter(r => !r.feature && r.status !== 'rejected' && r.priority !== 'wont'), [doc]);
@@ -62,6 +65,16 @@ export const CreateFeaturesModal: React.FC<Props> = ({
     if (retryFeature) {
       setStep('run');
       run(null, retryFeature);
+    } else if (autoRun && candidates.length > 0) {
+      const accepted = candidates.filter(r => r.status === 'accepted');
+      const reqs = accepted.length > 0 ? accepted : candidates;
+      const title = doc.meta.title || doc.meta.meetingTopic || 'New feature';
+      const singleGroup: FeatureGroup[] = [{ name: slugify(title) || 'feature', title, requirementIds: reqs.map(r => r.id) }];
+      setSelected(new Set(reqs.map(r => r.id)));
+      setMode('single');
+      setGroups(singleGroup);
+      setStep('run');
+      run(singleGroup);
     } else if (autoGroup && candidates.length > 0) {
       setSelected(new Set(candidates.map(r => r.id)));
       setMode('ai');
@@ -213,7 +226,7 @@ export const CreateFeaturesModal: React.FC<Props> = ({
   );
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-6" role="dialog" aria-modal="true" aria-labelledby="create-features-title">
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-3 md:p-6" role="dialog" aria-modal="true" aria-labelledby="create-features-title">
       <div className="w-full max-w-3xl max-h-[88vh] flex flex-col rounded-xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 shadow-xl">
         <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-200 dark:border-zinc-800">
           <div>
@@ -221,7 +234,10 @@ export const CreateFeaturesModal: React.FC<Props> = ({
               <GitBranch size={15} /> {retryFeature ? `Generate spec for ${retryFeature}` : 'Create features from requirements'}
             </h3>
             <p className="text-[11px] text-zinc-500 mt-0.5 flex items-center gap-1.5">
-              {!retryFeature && (autoGroup && step !== 'select' ? <>
+              {!retryFeature && (autoRun ? <>
+                <span className="font-semibold text-zinc-800 dark:text-zinc-200">Generating spec</span>
+                <span className="mx-1">·</span>
+              </> : autoGroup && step !== 'select' ? <>
                 <span className={step === 'review' ? 'font-semibold text-zinc-800 dark:text-zinc-200' : ''}>1 Review features</span><ArrowRight size={10} />
                 <span className={step === 'run' ? 'font-semibold text-zinc-800 dark:text-zinc-200' : ''}>2 Generate specs</span>
                 <span className="mx-1">·</span>

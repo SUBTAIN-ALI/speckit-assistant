@@ -376,7 +376,7 @@ export class FSWorkspaceRepository implements WorkspaceRepositoryPort {
   }
 
   private isUserState(status: PhaseStatus): boolean {
-    return status === 'running' || status === 'approved' || status === 'skipped' || status === 'failed';
+    return status === 'running' || status === 'approved' || status === 'skipped' || status === 'failed' || status === 'awaiting_review';
   }
 
   private loadStateFile(workspacePath: string): WorkflowState | null {

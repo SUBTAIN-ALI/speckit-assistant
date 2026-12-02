@@ -202,6 +202,7 @@ export class WorkflowService implements WorkflowUseCases {
       // (e.g. an interactive Clarify session, which never exits on its own):
       // their decision stands.
       if (runPhaseState && runPhaseState.status !== 'running') {
+        await this.persistClarification(workspacePath, phase, targetFeature, tail);
         await this.workspaceRepo.saveWorkflowState(workspacePath, freshState);
         return freshState;
       }
@@ -247,6 +248,19 @@ export class WorkflowService implements WorkflowUseCases {
       }
 
       this.setPhaseStatus(freshState, phase, targetFeature, 'awaiting_review');
+
+      // The analyze agent is read-only and outputs its report to the console
+      // instead of writing a file. Persist the report as analysis.md so the
+      // markdown editor tab shows it.
+      if (phase === 'analyze' && targetFeature && tail.trim()) {
+        const existing = await this.workspaceRepo.readFile(workspacePath, `specs/${targetFeature}/analysis.md`);
+        if (!existing) {
+          await this.workspaceRepo.writeFile(workspacePath, `specs/${targetFeature}/analysis.md`, tail.trim());
+        }
+      }
+
+      await this.persistClarification(workspacePath, phase, targetFeature, tail);
+
       // Check if tasks are completed to auto-complete implementation
       if (phase === 'implementation') {
         await this.checkImplementationAutoReview(workspacePath, freshState, targetFeature);
@@ -340,7 +354,15 @@ export class WorkflowService implements WorkflowUseCases {
       await this.workspaceRepo.saveWorkflowState(workspacePath, state);
 
       if (verdict === 'failed') {
-        onData?.(`\r\n\x1b[31m✗ ${persona.label} blocked the gate — implementation stays under review.\x1b[0m\r\n`);
+        let msg = `\r\n\x1b[31m✗ ${persona.label} blocked the gate — implementation stays under review.\x1b[0m\r\n`;
+        if (found?.failureSummary) {
+          const lines = found.failureSummary.split('\n').filter(l => l.trim()).slice(0, 8);
+          msg += `\x1b[33m  Reason:\x1b[0m\r\n${lines.map(l => `    ${l.trim()}`).join('\r\n')}\r\n`;
+        }
+        if (found?.note) msg += `\x1b[33m  Note:\x1b[0m ${found.note}\r\n`;
+        if (found?.suggestedFix) msg += `\x1b[36m  Suggested fix:\x1b[0m ${found.suggestedFix}\r\n`;
+        if (found?.reportPath) msg += `\x1b[2m  Full report: ${found.reportPath}\x1b[0m\r\n`;
+        onData?.(msg);
         return state;
       }
       onData?.(`\r\n\x1b[32m✓ ${persona.label} passed.\x1b[0m\r\n`);
@@ -495,7 +517,15 @@ export class WorkflowService implements WorkflowUseCases {
       await this.workspaceRepo.saveWorkflowState(workspacePath, state);
 
       if (pVerdict === 'failed') {
-        onData?.(`\r\n\x1b[31m✗ ${persona.label} blocked the gate.\x1b[0m\r\n`);
+        let msg = `\r\n\x1b[31m✗ ${persona.label} blocked the gate.\x1b[0m\r\n`;
+        if (pFound?.failureSummary) {
+          const lines = pFound.failureSummary.split('\n').filter(l => l.trim()).slice(0, 8);
+          msg += `\x1b[33m  Reason:\x1b[0m\r\n${lines.map(l => `    ${l.trim()}`).join('\r\n')}\r\n`;
+        }
+        if (pFound?.note) msg += `\x1b[33m  Note:\x1b[0m ${pFound.note}\r\n`;
+        if (pFound?.suggestedFix) msg += `\x1b[36m  Suggested fix:\x1b[0m ${pFound.suggestedFix}\r\n`;
+        if (pFound?.reportPath) msg += `\x1b[2m  Full report: ${pFound.reportPath}\x1b[0m\r\n`;
+        onData?.(msg);
         return state;
       }
       onData?.(`\r\n\x1b[32m✓ ${persona.label} passed.\x1b[0m\r\n`);
@@ -663,6 +693,24 @@ export class WorkflowService implements WorkflowUseCases {
     }
     await this.agentRunner.stop(phase, targetFeature);
     return state;
+  }
+
+  // The clarify agent runs interactively and is expected to write its Q&A to
+  // spec.md (## Clarifications) or a standalone clarification.md / clarify.md.
+  // When neither exists after the run, persist the terminal output so the
+  // phase content isn't empty.
+  private async persistClarification(
+    workspacePath: string, phase: WorkflowPhase, targetFeature: string | null, tail: string
+  ): Promise<void> {
+    if (phase !== 'clarification' || !targetFeature || !tail.trim()) return;
+    const dir = `specs/${targetFeature}`;
+    const existing1 = await this.workspaceRepo.readFile(workspacePath, `${dir}/clarification.md`);
+    if (existing1) return;
+    const existing2 = await this.workspaceRepo.readFile(workspacePath, `${dir}/clarify.md`);
+    if (existing2) return;
+    const spec = await this.workspaceRepo.readFile(workspacePath, `${dir}/spec.md`);
+    if (spec && /^##\s+Clarifications/m.test(spec)) return;
+    await this.workspaceRepo.writeFile(workspacePath, `${dir}/clarification.md`, tail.trim());
   }
 
   async discardPhase(workspacePath: string, phase: WorkflowPhase, featureName: string | null): Promise<WorkflowState> {

@@ -266,7 +266,7 @@ export const HumanReviewModal: React.FC<HumanReviewModalProps> = ({
   const costSource = costEntries.some(c => c.source === 'parsed') ? 'exact' : 'estimated';
 
   return (
-    <div className="fixed inset-0 bg-black/50 dark:bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 bg-black/50 dark:bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-2 md:p-4">
       {/* Modal Card */}
       <div className="bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 w-full h-[95vh] rounded-xl flex flex-col overflow-hidden shadow-2xl animate-in fade-in zoom-in duration-200">
 
@@ -357,7 +357,7 @@ export const HumanReviewModal: React.FC<HumanReviewModalProps> = ({
         <div className="flex-1 flex overflow-hidden min-h-0">
           
           {/* Left panel: Files & Git logs (Width: 320px) */}
-          <div className="w-80 border-r border-zinc-200 dark:border-zinc-800 flex flex-col bg-white dark:bg-zinc-950 shrink-0">
+          <div className="w-64 lg:w-80 border-r border-zinc-200 dark:border-zinc-800 flex flex-col bg-white dark:bg-zinc-950 shrink-0">
             {/* Tabs */}
             <div className="flex border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/20">
               <button
@@ -543,7 +543,7 @@ export const HumanReviewModal: React.FC<HumanReviewModalProps> = ({
           </div>
 
           {/* Right panel: Persona checks, Charts & Approval (Width: 360px) */}
-          <div className="w-96 border-l border-zinc-200 dark:border-zinc-800 flex flex-col bg-white dark:bg-zinc-950 shrink-0 overflow-y-auto">
+          <div className="w-72 lg:w-96 border-l border-zinc-200 dark:border-zinc-800 flex flex-col bg-white dark:bg-zinc-950 shrink-0 overflow-y-auto">
 
             {/* Gate Analytics */}
             <div className="p-5 border-b border-zinc-200 dark:border-zinc-800 space-y-4">

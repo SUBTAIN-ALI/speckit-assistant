@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { EPS_CHECKS, EPS_ENDPOINTS, EPS_STAGES, EpsBinding, EpsEnvironment, EpsRequirement, EpsState } from '../domain/models/eps';
 
 type View = EpsState & { configured: boolean };
-type Props = { onBack: () => void; onOpenList: (setId: string) => void };
+type Props = { onBack: () => void; onOpenList: (setId: string) => void; onFastTrack?: (setId: string) => void };
 const button = 'px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs font-semibold hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40';
 const field = 'w-full px-3 py-2 text-sm rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950';
 
@@ -15,7 +15,7 @@ async function request(body?: Record<string, unknown>, method = 'POST') {
   return data;
 }
 
-export function EpsPanel({ onBack, onOpenList }: Props) {
+export function EpsPanel({ onBack, onOpenList, onFastTrack }: Props) {
   const [view, setView] = useState<View | null>(null);
   const [environment, setEnvironment] = useState<EpsEnvironment>('staging');
   const [enabled, setEnabled] = useState(false);
@@ -85,7 +85,7 @@ export function EpsPanel({ onBack, onOpenList }: Props) {
         <div className="flex flex-wrap justify-between gap-2 items-center"><h3 className="font-semibold text-sm">Released requirements</h3><button className={button} disabled={busy || !view.configured} onClick={() => void act(async () => { const result = await request({ action: 'discover' }); setAvailable(result.requirements); setNotice({ text: `${result.requirements.length} released requirement(s) found.` }); })}>Browse EPS</button></div>
         {available.length > 0 && <ul className="mt-3 divide-y divide-zinc-200 dark:divide-zinc-800">{available.map(r => <li key={r.id} className="py-3 flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0"><p className="text-sm font-semibold break-words">{r.title}</p><p className="text-xs text-zinc-500">{r.stage} · {r.id}</p></div>
-          <button className={button} disabled={busy || view.bindings.some(b => b.requirement.id === r.id)} onClick={() => void act(async () => { await request({ action: 'import', id: r.id }); await refresh(); setSelected(r.id); setNotice({ text: 'Imported into this project. Open its requirement list to create a feature.' }); })}>{view.bindings.some(b => b.requirement.id === r.id) ? 'Imported' : 'Import to this project'}</button>
+          <button className={button} disabled={busy || view.bindings.some(b => b.requirement.id === r.id)} onClick={() => void act(async () => { const result = await request({ action: 'import', id: r.id }); await refresh(); setSelected(r.id); if (onFastTrack && result.setId) { onFastTrack(result.setId); } else { setNotice({ text: 'Imported into this project. Open its requirement list to create a feature.' }); } })}>{view.bindings.some(b => b.requirement.id === r.id) ? 'Imported' : 'Import to this project'}</button>
         </li>)}</ul>}
       </div>
 
