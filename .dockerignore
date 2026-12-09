@@ -1,0 +1,10 @@
+node_modules
+.next
+.git
+.gitignore
+coverage
+*.md
+.env*.local
+eps-mock/node_modules
+.pnpm-store
+.claude
