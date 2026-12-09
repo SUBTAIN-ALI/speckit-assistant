@@ -120,11 +120,12 @@ export const AgentConsole = forwardRef<AgentConsoleHandle, AgentConsoleProps>(
       if (!containerRef.current) return;
 
       const term = new XTerm({
-        cursorBlink: true,
+        cursorBlink: false,
+        disableStdin: true,
         theme: {
           background: '#000000',
           foreground: '#a1a1aa',
-          cursor: '#f4f4f5',
+          cursor: '#000000',
           selectionBackground: '#27272a',
         },
         fontFamily: 'Menlo, Monaco, Consolas, "Courier New", monospace',

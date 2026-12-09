@@ -127,14 +127,14 @@ export function usePhaseRunner(deps: PhaseRunnerDeps) {
                 if (activePhase.attention?.question) {
                   agentConsoleRef.current?.write(`\r\n\x1b[33m  The agent asked: ${activePhase.attention.question}\x1b[0m\r\n`);
                 }
-                agentConsoleRef.current?.write('\r\n\x1b[36m  Type a message and press Enter to retry with context, or click Run on the card.\x1b[0m ');
+                agentConsoleRef.current?.write('\r\n\x1b[36m  Type a message below to retry with context, or click Run on the card.\x1b[0m\r\n');
                 const failedPersona = activePhase.personas?.find((p: any) => p.status === 'failed');
                 setLastPhase({ phase, featureName: targetFeature, failedPersonaId: failedPersona?.id });
                 replyBuf.current = '';
               } else {
                 setLastPhase({ phase, featureName: targetFeature });
                 replyBuf.current = '';
-                agentConsoleRef.current?.write('\r\n\x1b[36m  Reply to continue (Enter to send):\x1b[0m ');
+                agentConsoleRef.current?.write('\r\n\x1b[36m  ✓ Phase complete — type a reply below to continue.\x1b[0m\r\n');
               }
             } else {
               resetRun();
@@ -310,26 +310,18 @@ export function usePhaseRunner(deps: PhaseRunnerDeps) {
 
     if (!lastPhase) return;
 
-    if (data === '\r' || data === '\n') {
-      const reply = replyBuf.current.trim();
-      if (!reply) return;
-      agentConsoleRef.current?.write('\r\n');
-      replyBuf.current = '';
-      const { phase, featureName, failedPersonaId } = lastPhase;
-      setLastPhase(null);
-      if (failedPersonaId && featureName) {
-        handleFixAndRetry(featureName, failedPersonaId, reply);
-      } else {
-        handleRunPhase(phase, featureName, reply);
-      }
-    } else if (data === '\x7f' || data === '\b') {
-      if (replyBuf.current.length > 0) {
-        replyBuf.current = replyBuf.current.slice(0, -1);
-        agentConsoleRef.current?.write('\b \b');
-      }
-    } else if (data >= ' ') {
-      replyBuf.current += data;
-      agentConsoleRef.current?.write(data);
+    // Input field sends the full message + '\n' as one string
+    const reply = data.replace(/[\r\n]+$/, '').trim();
+    if (!reply) return;
+
+    agentConsoleRef.current?.write(`\r\n\x1b[32m❯\x1b[0m \x1b[37m${reply}\x1b[0m\r\n`);
+    replyBuf.current = '';
+    const { phase, featureName, failedPersonaId } = lastPhase;
+    setLastPhase(null);
+    if (failedPersonaId && featureName) {
+      handleFixAndRetry(featureName, failedPersonaId, reply);
+    } else {
+      handleRunPhase(phase, featureName, reply);
     }
   }, [runningPhase, lastPhase, activePersonaId, agentConsoleRef, handleRunPhase, handleFixAndRetry]);
 
