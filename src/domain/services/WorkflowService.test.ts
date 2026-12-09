@@ -589,9 +589,9 @@ describe('WorkflowService', () => {
     expect(workspaceRepo.saveWorkflowState).toHaveBeenCalled();
   });
 
-  it('calls stop on agentRunner', async () => {
+  it('calls stop on agentRunner and updates state', async () => {
     agentRunner.stop = vi.fn().mockResolvedValue(true);
-    const result = await service.stop('implementation', 'auth', 'qa');
+    const result = await service.stop('/workspace', 'implementation', 'auth', 'qa');
     expect(result).toBe(true);
     expect(agentRunner.stop).toHaveBeenCalledWith('implementation', 'auth', 'qa');
   });

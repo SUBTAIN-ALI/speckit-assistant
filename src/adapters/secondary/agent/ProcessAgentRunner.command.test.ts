@@ -77,7 +77,7 @@ describe('ProcessAgentRunner.runCommand', () => {
     const withToken = new ProcessAgentRunner(async () => ({ ZOOM_MEETINGS_MCP_ACCESS_TOKEN: 'tok-123' }));
     await finish(withToken.runPhase('/ws', 'planning', 'f1', { agentType: 'claude' }));
     expect(lastEnv().ZOOM_MEETINGS_MCP_ACCESS_TOKEN).toBe('tok-123');
-    expect(lastCommandLine()).toContain("'-p' '--output-format' 'stream-json' '--verbose' '--permission-mode' 'bypassPermissions' '--'"); // one-shot phases exit when done
+    expect(lastCommandLine()).toContain("'--permission-mode' 'bypassPermissions' '--'"); // one-shot phases exit when done
 
     (loadPty().spawn as any).mockClear();
     const failing = new ProcessAgentRunner(async () => { throw new Error('zoom offline'); });
@@ -163,7 +163,7 @@ describe('print mode vs interactive', () => {
     const runner = new ProcessAgentRunner();
     const clar = runner.runPhase('/ws', 'clarification', 'f1', { agentType: 'claude' });
     await vi.waitFor(() => expect(loadPty().spawn).toHaveBeenCalled());
-    expect(lastCommandLine()).toBe("'claude' '--permission-mode' 'bypassPermissions' '/speckit.clarify specs/f1'");
+    expect(lastCommandLine()).toContain("'--permission-mode' 'bypassPermissions' '/speckit.clarify specs/f1'");
     mockPty._exitCallback({ exitCode: 0 });
     await clar;
   });

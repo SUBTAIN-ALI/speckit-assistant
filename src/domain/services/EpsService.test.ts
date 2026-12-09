@@ -35,6 +35,7 @@ describe('EPS synchronization', () => {
           if (args.velocity) remote.velocity = args.velocity as string;
           if (args.manifest) remote.sdlcManifest = args.manifest as Record<string, unknown>;
         }
+        if (tool === 'set_compliance') remote.compliance = { ...remote.compliance, ...(args.checks as Record<string, boolean>) };
         if (tool === 'post_message') messages.push({ id: `m${messages.length}`, requirementId: ID, author: 'dev', type: args.type as 'question', body: String(args.body), createdAt: new Date(NOW).toISOString() });
         return {};
       }),
@@ -200,6 +201,27 @@ describe('EPS synchronization', () => {
     await service.report('/project', ID, { checks: { docs: true }, evidence: 'Reviewed docs' });
     const state = await service.view('/project'); expect(state.outbox.map(o => o.tool)).toEqual(['update_status', 'set_compliance']);
     expect(state.outbox[0].args.manifest).toMatchObject({ evidence: 'Reviewed docs' });
+  });
+  it('merges custom boolean compliance flags without replacing omitted keys', async () => {
+    await importOne();
+    remote.compliance = { soc2: true, pci: false };
+    await service.report('/project', ID, { checks: { accessibility: true, docs: false }, evidence: 'Reviewed accessibility report' });
+    await service.sync('/project');
+    expect(remote.compliance).toEqual({ soc2: true, pci: false, accessibility: true, docs: false });
+    await expect(service.report('/project', ID, { checks: { accessibility: 'yes' }, evidence: 'Report' })).rejects.toThrow(/boolean/);
+    expect((await service.view('/project')).outbox).toHaveLength(0);
+  });
+  it('does not retry rejected tool writes automatically', async () => {
+    await importOne();
+    await service.report('/project', ID, { stage: 'uat', evidence: 'Test report' });
+    const original = gateway.call;
+    gateway.call = vi.fn(async (env, tool, args) => {
+      if (tool === 'update_status') throw new EpsError('Invalid stage for requirement', 'tool');
+      return original(env, tool, args);
+    });
+    await service.sync('/project'); await service.sync('/project');
+    expect(vi.mocked(gateway.call).mock.calls.filter(c => c[1] === 'update_status')).toHaveLength(1);
+    expect((await service.view('/project')).outbox[0]).toMatchObject({ state: 'failed', error: 'Invalid stage for requirement' });
   });
   it('pushProgress sends update_status without remote fetches', async () => {
     const set = await importOne(); await link(set);

@@ -3,18 +3,25 @@ import { StreamableHTTPClientTransport, StreamableHTTPError } from '@modelcontex
 import { EPS_ENDPOINTS, EpsEnvironment, EpsError } from '../../../domain/models/eps';
 import { EpsGatewayPort, EpsSecretsPort } from '../../../domain/ports/out/EpsPort';
 
-export function epsToolPayload(value: unknown): unknown {
+export function epsToolPayload(value: unknown, secrets: string[] = []): unknown {
   if (!value || typeof value !== 'object') throw new EpsError('EPS returned an invalid tool result.', 'protocol');
   const result = value as { isError?: boolean; content?: unknown };
   const content = Array.isArray(result.content) ? result.content : [];
-  if (result.isError) throw new EpsError('EPS rejected the tool request. Check its arguments and requirement availability.', 'tool');
   const text = content.filter((c): c is { type: 'text'; text: string } => c?.type === 'text' && typeof c.text === 'string').map(c => c.text).join('\n');
+  if (result.isError) {
+    let message = text;
+    for (const secret of secrets) if (secret) message = message.split(secret).join('[REDACTED]');
+    message = message.replace(/Bearer\s+[^\s"',;]+/gi, 'Bearer [REDACTED]')
+      .replace(/eps_mcp_[a-z0-9_-]+/gi, '[REDACTED]')
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '').trim();
+    throw new EpsError(message ? `EPS rejected the tool request: ${message.slice(0, 2000)}` : 'EPS rejected the tool request. Check its arguments and requirement availability.', 'tool');
+  }
   try { return JSON.parse(text); } catch { throw new EpsError('EPS returned an invalid JSON tool result.', 'protocol'); }
 }
 
 export class EpsMcpGateway implements EpsGatewayPort {
   constructor(private secrets: EpsSecretsPort) {}
-  private async session<T>(environment: EpsEnvironment, action: (client: Client) => Promise<T>): Promise<T> {
+  private async session<T>(environment: EpsEnvironment, action: (client: Client, token: string) => Promise<T>): Promise<T> {
     const token = await this.secrets.get(environment);
     if (!token) throw new EpsError('Add an EPS token in the EPS connection settings.', 'auth');
     const client = new Client({ name: 'speckit-assistant-eps', version: '1.0.0' });
@@ -23,7 +30,7 @@ export class EpsMcpGateway implements EpsGatewayPort {
     });
     try {
       await client.connect(transport, { timeout: 20_000 });
-      return await action(client);
+      return await action(client, token);
     } catch (error) {
       if (error instanceof EpsError) throw error;
       if (error instanceof StreamableHTTPError && error.code === 401) {
@@ -37,7 +44,7 @@ export class EpsMcpGateway implements EpsGatewayPort {
     } finally { await client.close().catch(() => {}); }
   }
   call(environment: EpsEnvironment, tool: string, args: Record<string, unknown>) {
-    return this.session(environment, async client => epsToolPayload(await client.callTool({ name: tool, arguments: args }, undefined, { timeout: 20_000 })));
+    return this.session(environment, async (client, token) => epsToolPayload(await client.callTool({ name: tool, arguments: args }, undefined, { timeout: 20_000 }), [token]));
   }
   async test(environment: EpsEnvironment) {
     await this.session(environment, async client => {

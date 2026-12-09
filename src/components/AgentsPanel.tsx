@@ -260,7 +260,7 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({
               <p className="text-[10px] text-zinc-500 dark:text-zinc-400 line-clamp-1 mb-2 font-medium">{p.description || 'No description provided.'}</p>
               <div className="flex justify-between items-center text-[9px] text-zinc-500 font-mono">
                 <span className="truncate max-w-[150px] font-semibold">{p.command}</span>
-                <span className="shrink-0 px-1 py-0.5 rounded bg-zinc-100 dark:bg-zinc-900 font-semibold">{p.model || 'N/A'}</span>
+                <span className="shrink-0 px-1 py-0.5 rounded bg-zinc-100 dark:bg-zinc-900 font-semibold">{p.agentType ? `${p.agentType} · ` : ''}{p.model || 'N/A'}</span>
               </div>
             </div>
           ))}

@@ -47,3 +47,37 @@ Use a separate workspace for a different EPS environment after importing require
 ## Validation boundaries
 
 Automated tests cover a stateless JSON MCP server using the documented protocol version, SDK negotiation without an SSE stream/session, imports, mapping, conflicts, messages, retries, token rejection, private storage, UI actions, and workflow pause guards. Live staging validation requires a real EPS token and an owner-approved released test requirement. No production request is needed to verify the local implementation.
+
+## Additional compliance checks and errors
+
+The delivery report accepts an **Additional compliance checks (JSON object)** field,
+for example `{"accessibility":true}`. Values must be booleans. Omitted flags remain
+unchanged; an explicit selection in the seven standard controls takes precedence
+over the same key in the additional checks. EPS stores custom keys even though its
+owner dashboard renders only the seven standard flags. Evidence remains required.
+
+Tool failures display the server's readable explanation, with the configured
+machine token, EPS token patterns, and bearer credentials redacted. Tool failures
+are kept separate from protocol and transport errors and are not automatically
+retried. Uncertain message deliveries still require checking the conversation
+before composing a replacement.
+
+## Integration acceptance evidence
+
+The EPS test suites cover authentication rejection, JSON-RPC error classification,
+stateless JSON transport with no SSE/session requirement, readable tool errors,
+credential redaction, custom boolean compliance flags, polling cursors, progress
+reporting, and retry/deduplication rules.
+
+`EpsMcpGateway.integration.test.ts` starts a separate local mock process and
+exercises all six tools over real HTTP. It verifies unreleased requirement
+invisibility across read and write tools, status transitions through production
+in the isolated mock, manifests, compliance merging, development updates and
+questions, business answers, cursor filtering, invalid stages, and invalid tokens.
+It does not contact staging or production or change the running dashboard's data.
+
+Real EPS staging acceptance remains a separate check requiring a staging token
+and an owner-approved released test requirement. Confirm the same six-tool flow,
+401 behavior, owner notification delivery, and visibility boundaries there before
+claiming live EPS compatibility. Local mock tests cannot establish that EPS sends
+the owner's in-app or email notifications.

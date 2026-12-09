@@ -44,7 +44,7 @@ export function usePhaseRunner(deps: PhaseRunnerDeps) {
   const [runningPhase, setRunningPhase] = useState<{ phase: WorkflowPhase; featureName: string | null } | null>(null);
   const running = runningPhase !== null;
 
-  const [lastPhase, setLastPhase] = useState<{ phase: WorkflowPhase; featureName: string | null } | null>(null);
+  const [lastPhase, setLastPhase] = useState<{ phase: WorkflowPhase; featureName: string | null; failedPersonaId?: PersonaId } | null>(null);
   const [prompt, setPrompt] = useState('');
   const replyBuf = useRef('');
 
@@ -128,7 +128,8 @@ export function usePhaseRunner(deps: PhaseRunnerDeps) {
                   agentConsoleRef.current?.write(`\r\n\x1b[33m  The agent asked: ${activePhase.attention.question}\x1b[0m\r\n`);
                 }
                 agentConsoleRef.current?.write('\r\n\x1b[36m  Type a message and press Enter to retry with context, or click Run on the card.\x1b[0m ');
-                setLastPhase({ phase, featureName: targetFeature });
+                const failedPersona = activePhase.personas?.find((p: any) => p.status === 'failed');
+                setLastPhase({ phase, featureName: targetFeature, failedPersonaId: failedPersona?.id });
                 replyBuf.current = '';
               } else {
                 setLastPhase({ phase, featureName: targetFeature });
@@ -314,9 +315,13 @@ export function usePhaseRunner(deps: PhaseRunnerDeps) {
       if (!reply) return;
       agentConsoleRef.current?.write('\r\n');
       replyBuf.current = '';
-      const { phase, featureName } = lastPhase;
+      const { phase, featureName, failedPersonaId } = lastPhase;
       setLastPhase(null);
-      handleRunPhase(phase, featureName, reply);
+      if (failedPersonaId && featureName) {
+        handleFixAndRetry(featureName, failedPersonaId, reply);
+      } else {
+        handleRunPhase(phase, featureName, reply);
+      }
     } else if (data === '\x7f' || data === '\b') {
       if (replyBuf.current.length > 0) {
         replyBuf.current = replyBuf.current.slice(0, -1);
@@ -326,7 +331,7 @@ export function usePhaseRunner(deps: PhaseRunnerDeps) {
       replyBuf.current += data;
       agentConsoleRef.current?.write(data);
     }
-  }, [runningPhase, lastPhase, activePersonaId, agentConsoleRef, handleRunPhase]);
+  }, [runningPhase, lastPhase, activePersonaId, agentConsoleRef, handleRunPhase, handleFixAndRetry]);
 
   const handleAgentResize = useCallback((cols: number, rows: number) => {
     if (!runningPhase) return;

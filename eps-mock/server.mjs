@@ -68,11 +68,12 @@ function buildMcpServer() {
 
   server.tool('get_requirement', { requirement_id: z.string().uuid() }, async ({ requirement_id }) => {
     const req = requirements.get(requirement_id);
-    if (!req) return { content: [{ type: 'text', text: JSON.stringify({ error: 'Requirement not found' }) }], isError: true };
+    if (!req?.released) return { content: [{ type: 'text', text: JSON.stringify({ error: 'Requirement not found' }) }], isError: true };
     return { content: [{ type: 'text', text: JSON.stringify(req) }] };
   });
 
   server.tool('get_messages', { requirement_id: z.string().uuid(), since: z.string().optional() }, async ({ requirement_id, since }) => {
+    if (!requirements.get(requirement_id)?.released) return { content: [{ type: 'text', text: JSON.stringify({ error: 'Requirement not found' }) }], isError: true };
     let msgs = getMessages(requirement_id);
     if (since) {
       const threshold = Date.parse(since);
@@ -88,7 +89,7 @@ function buildMcpServer() {
     manifest: z.record(z.unknown()).optional(),
   }, async ({ requirement_id, stage, velocity, manifest }) => {
     const req = requirements.get(requirement_id);
-    if (!req) return { content: [{ type: 'text', text: JSON.stringify({ error: 'Requirement not found' }) }], isError: true };
+    if (!req?.released) return { content: [{ type: 'text', text: JSON.stringify({ error: 'Requirement not found' }) }], isError: true };
     if (stage) req.stage = stage;
     if (velocity !== undefined) req.velocity = velocity;
     if (manifest) req.sdlcManifest = { ...req.sdlcManifest, ...manifest };
@@ -102,7 +103,7 @@ function buildMcpServer() {
     checks: z.record(z.boolean()),
   }, async ({ requirement_id, checks }) => {
     const req = requirements.get(requirement_id);
-    if (!req) return { content: [{ type: 'text', text: JSON.stringify({ error: 'Requirement not found' }) }], isError: true };
+    if (!req?.released) return { content: [{ type: 'text', text: JSON.stringify({ error: 'Requirement not found' }) }], isError: true };
     req.compliance = { ...req.compliance, ...checks };
     req.updatedAt = new Date().toISOString();
     console.log(`  ← set_compliance ${requirement_id.slice(0, 8)}… checks=${JSON.stringify(checks)}`);
@@ -114,7 +115,7 @@ function buildMcpServer() {
     type: z.enum(['update', 'question']),
     body: z.string().min(1).max(5000),
   }, async ({ requirement_id, type, body }) => {
-    if (!requirements.has(requirement_id)) return { content: [{ type: 'text', text: JSON.stringify({ error: 'Requirement not found' }) }], isError: true };
+    if (!requirements.get(requirement_id)?.released) return { content: [{ type: 'text', text: JSON.stringify({ error: 'Requirement not found' }) }], isError: true };
     const msg = { id: randomUUID(), requirementId: requirement_id, author: 'dev', type, body, createdAt: new Date().toISOString() };
     getMessages(requirement_id).push(msg);
     console.log(`  ← post_message ${requirement_id.slice(0, 8)}… type=${type} body="${body.slice(0, 60)}…"`);

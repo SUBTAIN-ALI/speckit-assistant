@@ -48,5 +48,5 @@ export interface WorkflowUseCases {
   ): Promise<BrowserTestResult>;
   writeStdin(phase: WorkflowPhase, featureName: string | null, text: string, personaId?: PersonaId): Promise<boolean>;
   resize(phase: WorkflowPhase, featureName: string | null, cols: number, rows: number, personaId?: PersonaId): Promise<boolean>;
-  stop(phase: WorkflowPhase, featureName: string | null, personaId?: PersonaId): Promise<boolean>;
+  stop(workspacePath: string, phase: WorkflowPhase, featureName: string | null, personaId?: PersonaId): Promise<boolean>;
 }

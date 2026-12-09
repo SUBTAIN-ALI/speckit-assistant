@@ -60,6 +60,7 @@ export type PersonaConfig = {
   command: string;  // extension slash command, e.g. "/speckit.personas.qa"
   enabled: boolean;
   model?: string;
+  agentType?: AgentType;
   systemPrompt?: string;
   capabilities?: string[];
   tools?: string[];

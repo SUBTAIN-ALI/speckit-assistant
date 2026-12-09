@@ -262,8 +262,11 @@ export class ProcessAgentRunner implements AgentRunnerPort {
     // Otherwise Claude runs in print mode so the process exits when finished.
     interactive?: boolean;
   }): Promise<number> {
-    const { workspacePath, procKey, doneTag, agentConfig, fullPrompt, onData, onCost } =
+    const { workspacePath, procKey, doneTag, agentConfig: baseConfig, fullPrompt, onData, onCost } =
       opts;
+    const agentConfig = opts.persona?.agentType
+      ? { ...baseConfig, agentType: opts.persona.agentType }
+      : baseConfig;
     const { cmd, args, stdin } = this.buildSpawnArgs(agentConfig, fullPrompt, opts.restricted, opts.interactive);
     // Print-mode Claude and Codex stream JSON events; render them as readable log lines.
     const jsonAgent = agentConfig.agentType === "claude" || agentConfig.agentType === "openai";
@@ -454,15 +457,26 @@ export class ProcessAgentRunner implements AgentRunnerPort {
     }
 
     switch (agentType) {
-      case "claude":
+      case "claude": {
+        // Wire in the Chrome extension MCP server so agents can perform
+        // visual browser checks when needed (e.g. QA quickstart).
+        const chromeMcp = ["--mcp-config", JSON.stringify({
+          mcpServers: {
+            'chrome-browser': {
+              command: 'npx',
+              args: ['-y', '@anthropic/claude-in-chrome-mcp'],
+            },
+          },
+        })];
         return {
           cmd: cliPath,
           // Interactive sessions never exit on their own; one-shot runs use
           // print mode (exits when done) with a JSON event stream for live logs.
           args: interactive
-            ? ["--permission-mode", "bypassPermissions", prompt]
-            : ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "bypassPermissions", "--", prompt],
+            ? [...chromeMcp, "--permission-mode", "bypassPermissions", prompt]
+            : ["-p", "--output-format", "stream-json", "--verbose", ...chromeMcp, "--permission-mode", "bypassPermissions", "--", prompt],
         };
+      }
       case "gemini":
         return {
           cmd: cliPath,

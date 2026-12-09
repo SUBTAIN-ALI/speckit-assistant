@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { EPS_CHECKS, EPS_STAGES, EpsBinding, EpsEnvironment, EpsError, EpsMessage, EpsRequirement, EpsStage, EpsState, EpsWrite } from '../models/eps';
+import { EPS_STAGES, EpsBinding, EpsEnvironment, EpsError, EpsMessage, EpsRequirement, EpsStage, EpsState, EpsWrite } from '../models/eps';
 import { EpsGatewayPort, EpsSecretsPort, EpsStorePort } from '../ports/out/EpsPort';
 import { WorkspaceRepositoryPort } from '../ports/out/WorkspaceRepositoryPort';
 import { RequirementsService } from './RequirementsService';
@@ -143,7 +143,7 @@ export class EpsService {
       }
       if (input.checks !== undefined) {
         if (!input.checks || typeof input.checks !== 'object' || Array.isArray(input.checks)
-          || Object.entries(input.checks).some(([key, value]) => !EPS_CHECKS.includes(key as typeof EPS_CHECKS[number]) || typeof value !== 'boolean')) throw new EpsError('Compliance checks must use the supported boolean flags.');
+          || Object.values(input.checks).some(value => typeof value !== 'boolean')) throw new EpsError('Compliance checks must be a JSON object with boolean values.');
         // Store evidence before publishing compliance. Both operations are repeatable.
         if (input.stage === undefined && input.velocity === undefined && input.manifest === undefined) this.enqueue(state, binding, 'update_status', { manifest });
         this.enqueue(state, binding, 'set_compliance', { checks: input.checks });

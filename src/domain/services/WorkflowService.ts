@@ -27,6 +27,17 @@ import { BUNDLED_EXTENSIONS, InstalledExtension } from '../models/extensions';
 import { quickBuildContext, quickBuildInstruction } from './implementPrompt';
 import { extractFixSuggestion } from './fixExtraction';
 import { appendPatchNote, patchNotesPath } from './patchNotes';
+import * as fs from 'fs';
+import * as path from 'path';
+
+const EVIDENCE_DIR = '.specify/.runtime/evidence';
+
+function clearEvidence(workspacePath: string): void {
+  const dir = path.join(workspacePath, EVIDENCE_DIR);
+  try {
+    if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
+  } catch { /* best effort */ }
+}
 
 const FEATURE_PHASES: WorkflowPhase[] = [
   'specification',
@@ -336,13 +347,26 @@ export class WorkflowService implements WorkflowUseCases {
 
       let output = '';
       let found: PersonaVerdict | undefined;
-      const { cost: personaCost, status } = await this.recordRun(
-        workspacePath,
-        { kind: 'persona', feature: featureName, phase: 'implementation', agentId: persona.id, label: persona.label, command: persona.command },
-        text => { output = (output + text).slice(-20000); onData?.(text); },
-        (d, c) => this.agentRunner.runPersona(workspacePath, featureName, persona, agentConfig, d, c),
-        async () => (found = await this.resolvePersonaVerdict(workspacePath, featureName, persona.id, output)).status as ExecutionStatus
-      );
+      let personaCost: CostMetadata | undefined;
+      let status: ExecutionStatus;
+      try {
+        const result = await this.recordRun(
+          workspacePath,
+          { kind: 'persona', feature: featureName, phase: 'implementation', agentId: persona.id, label: persona.label, command: persona.command },
+          text => { output = (output + text).slice(-20000); onData?.(text); },
+          (d, c) => this.agentRunner.runPersona(workspacePath, featureName, persona, agentConfig, d, c),
+          async () => (found = await this.resolvePersonaVerdict(workspacePath, featureName, persona.id, output)).status as ExecutionStatus
+        );
+        personaCost = result.cost;
+        status = result.status;
+      } catch (err) {
+        // Process was killed (user stop) or crashed — mark persona as failed
+        // so the UI doesn't show a stale "running" state.
+        ps.status = 'failed';
+        ps.note = 'Process terminated unexpectedly.';
+        await this.workspaceRepo.saveWorkflowState(workspacePath, state);
+        throw err;
+      }
 
       const verdict = status as PersonaRunStatus;
       ps.status = verdict;
@@ -362,6 +386,10 @@ export class WorkflowService implements WorkflowUseCases {
         if (found?.note) msg += `\x1b[33m  Note:\x1b[0m ${found.note}\r\n`;
         if (found?.suggestedFix) msg += `\x1b[36m  Suggested fix:\x1b[0m ${found.suggestedFix}\r\n`;
         if (found?.reportPath) msg += `\x1b[2m  Full report: ${found.reportPath}\x1b[0m\r\n`;
+        if (persona.id === 'qa') {
+          msg += `\r\n\x1b[36m  Tip:\x1b[0m Drag-and-drop or paste screenshots directly into this console.\x1b[0m\r\n`;
+          msg += `\x1b[2m  The QA agent reads attached evidence on the next run. Evidence is auto-cleaned after the gate passes.\x1b[0m\r\n`;
+        }
         onData?.(msg);
         return state;
       }
@@ -369,6 +397,7 @@ export class WorkflowService implements WorkflowUseCases {
     }
 
     implPhase.status = 'awaiting_review';
+    clearEvidence(workspacePath);
     await this.workspaceRepo.saveWorkflowState(workspacePath, state);
     onData?.(`\r\n\x1b[32m✓ Review gate complete — ready for approval.\x1b[0m\r\n`);
     return state;
@@ -462,13 +491,24 @@ export class WorkflowService implements WorkflowUseCases {
 
     let output = '';
     let found: PersonaVerdict | undefined;
-    const { cost: personaCost, status: reviewStatus } = await this.recordRun(
-      workspacePath,
-      { kind: 'persona', feature: featureName, phase: 'implementation', agentId: failedPersonaId, label: personaConfig.label, command: personaConfig.command },
-      text => { output = (output + text).slice(-20000); onData?.(text); },
-      (d, c) => this.agentRunner.runPersona(workspacePath, featureName, personaConfig, agentConfig, d, c),
-      async () => (found = await this.resolvePersonaVerdict(workspacePath, featureName, failedPersonaId, output)).status as ExecutionStatus
-    );
+    let personaCost: CostMetadata | undefined;
+    let reviewStatus: ExecutionStatus;
+    try {
+      const result = await this.recordRun(
+        workspacePath,
+        { kind: 'persona', feature: featureName, phase: 'implementation', agentId: failedPersonaId, label: personaConfig.label, command: personaConfig.command },
+        text => { output = (output + text).slice(-20000); onData?.(text); },
+        (d, c) => this.agentRunner.runPersona(workspacePath, featureName, personaConfig, agentConfig, d, c),
+        async () => (found = await this.resolvePersonaVerdict(workspacePath, featureName, failedPersonaId, output)).status as ExecutionStatus
+      );
+      personaCost = result.cost;
+      reviewStatus = result.status;
+    } catch (err) {
+      failedPs.status = 'failed';
+      failedPs.note = 'Process terminated unexpectedly.';
+      await this.workspaceRepo.saveWorkflowState(workspacePath, state);
+      throw err;
+    }
 
     const verdict = reviewStatus as PersonaRunStatus;
     failedPs.status = verdict;
@@ -499,13 +539,24 @@ export class WorkflowService implements WorkflowUseCases {
 
       let pOutput = '';
       let pFound: PersonaVerdict | undefined;
-      const { cost: pCost, status: pStatus } = await this.recordRun(
-        workspacePath,
-        { kind: 'persona', feature: featureName, phase: 'implementation', agentId: persona.id, label: persona.label, command: persona.command },
-        text => { pOutput = (pOutput + text).slice(-20000); onData?.(text); },
-        (d, c) => this.agentRunner.runPersona(workspacePath, featureName, persona, agentConfig, d, c),
-        async () => (pFound = await this.resolvePersonaVerdict(workspacePath, featureName, persona.id, pOutput)).status as ExecutionStatus
-      );
+      let pCost: CostMetadata | undefined;
+      let pStatus: ExecutionStatus;
+      try {
+        const pResult = await this.recordRun(
+          workspacePath,
+          { kind: 'persona', feature: featureName, phase: 'implementation', agentId: persona.id, label: persona.label, command: persona.command },
+          text => { pOutput = (pOutput + text).slice(-20000); onData?.(text); },
+          (d, c) => this.agentRunner.runPersona(workspacePath, featureName, persona, agentConfig, d, c),
+          async () => (pFound = await this.resolvePersonaVerdict(workspacePath, featureName, persona.id, pOutput)).status as ExecutionStatus
+        );
+        pCost = pResult.cost;
+        pStatus = pResult.status;
+      } catch (err) {
+        ps.status = 'failed';
+        ps.note = 'Process terminated unexpectedly.';
+        await this.workspaceRepo.saveWorkflowState(workspacePath, state);
+        throw err;
+      }
 
       const pVerdict = pStatus as PersonaRunStatus;
       ps.status = pVerdict;
@@ -525,6 +576,10 @@ export class WorkflowService implements WorkflowUseCases {
         if (pFound?.note) msg += `\x1b[33m  Note:\x1b[0m ${pFound.note}\r\n`;
         if (pFound?.suggestedFix) msg += `\x1b[36m  Suggested fix:\x1b[0m ${pFound.suggestedFix}\r\n`;
         if (pFound?.reportPath) msg += `\x1b[2m  Full report: ${pFound.reportPath}\x1b[0m\r\n`;
+        if (persona.id === 'qa') {
+          msg += `\r\n\x1b[36m  Tip:\x1b[0m Drag-and-drop or paste screenshots directly into this console.\x1b[0m\r\n`;
+          msg += `\x1b[2m  The QA agent reads attached evidence on the next run. Evidence is auto-cleaned after the gate passes.\x1b[0m\r\n`;
+        }
         onData?.(msg);
         return state;
       }
@@ -532,6 +587,7 @@ export class WorkflowService implements WorkflowUseCases {
     }
 
     implPhase.status = 'awaiting_review';
+    clearEvidence(workspacePath);
     await this.workspaceRepo.saveWorkflowState(workspacePath, state);
     onData?.(`\r\n\x1b[32m✓ Review gate complete — ready for approval.\x1b[0m\r\n`);
     return state;
@@ -639,6 +695,8 @@ export class WorkflowService implements WorkflowUseCases {
       ps.stale = false;
       delete ps.attention;
     }
+
+    if (phase === 'implementation') clearEvidence(workspacePath);
 
     await this.workspaceRepo.saveWorkflowState(workspacePath, state);
     // Moving the card on ends a session still open for it (Clarify stays at its prompt).
@@ -786,8 +844,49 @@ export class WorkflowService implements WorkflowUseCases {
     return this.agentRunner.resize(phase, featureName, cols, rows, personaId);
   }
 
-  async stop(phase: WorkflowPhase, featureName: string | null, personaId?: PersonaId): Promise<boolean> {
-    return this.agentRunner.stop(phase, featureName, personaId);
+  async stop(workspacePath: string, phase: WorkflowPhase, featureName: string | null, personaId?: PersonaId): Promise<boolean> {
+    const killed = await this.agentRunner.stop(phase, featureName, personaId);
+
+    // Always update workflow state so the UI reflects the stop, even when
+    // the process already exited (killed === false).
+    const state = await this.workspaceRepo.getWorkflowState(workspacePath);
+    const ps = this.findPhase(state, phase, featureName);
+    if (!ps) return killed;
+
+    let changed = false;
+
+    if (personaId && ps.personas) {
+      const persona = ps.personas.find(p => p.id === personaId);
+      if (persona && persona.status === 'running') {
+        persona.status = 'failed';
+        persona.note = 'Stopped by user.';
+        changed = true;
+      }
+    }
+
+    // Clean up any persona still marked 'running' when no specific personaId
+    // was given (e.g. the frontend couldn't resolve the active persona because
+    // the run had already finished and runningPhase was cleared).
+    if (!personaId && ps.personas) {
+      for (const persona of ps.personas) {
+        if (persona.status === 'running') {
+          persona.status = 'failed';
+          persona.note = 'Stopped by user.';
+          changed = true;
+        }
+      }
+    }
+
+    if (!changed && ps.status === 'running') {
+      ps.status = 'failed';
+      changed = true;
+    }
+
+    if (changed) {
+      await this.workspaceRepo.saveWorkflowState(workspacePath, state);
+    }
+
+    return killed;
   }
 
   // Helper methods

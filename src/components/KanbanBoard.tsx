@@ -125,7 +125,8 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   // reviewer isn't installed: the phase stays 'running' (blocked), but nothing
   // is executing. Returns that reviewer.
   const gateBlocker = (ps: PhaseState): PersonaState | null => {
-    if (ps.phase !== 'implementation' || ps.status !== 'running' || !ps.personas) return null;
+    if (ps.phase !== 'implementation' || !ps.personas) return null;
+    if (ps.status !== 'running' && ps.status !== 'failed') return null;
     if (ps.personas.some(p => p.status === 'running')) return null;
     return ps.personas.find(p => p.status === 'unavailable') ?? ps.personas.find(p => p.status === 'failed') ?? null;
   };

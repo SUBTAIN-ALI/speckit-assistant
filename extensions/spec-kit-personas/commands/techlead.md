@@ -16,8 +16,11 @@ The feature directory is: `$ARGUMENTS` (e.g. `specs/001-my-feature`).
 2. If `$ARGUMENTS/patch-notes.md` exists, read it. These are amendments applied after earlier review
    failures. Factor them into your assessment: blocking issues from prior reviews should have been
    addressed by the patches.
-3. Read `$ARGUMENTS/spec.md` and `$ARGUMENTS/tasks.md` to confirm scope and completeness at a high level.
-4. Weigh the findings: a single unresolved blocking issue (or a FAIL verdict) from any persona means
+3. If `.specify/.runtime/evidence/` exists (relative to the workspace root), list its contents.
+   Cross-reference any evidence files mentioned in the QA report. Confirm that the evidence the QA
+   persona accepted actually exists and is relevant to the criteria it was used for.
+4. Read `$ARGUMENTS/spec.md` and `$ARGUMENTS/tasks.md` to confirm scope and completeness at a high level.
+5. Weigh the findings: a single unresolved blocking issue (or a FAIL verdict) from any persona means
    the feature is not ready. Note anything that should become a follow-up task.
 
 ## Output

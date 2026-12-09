@@ -223,7 +223,7 @@ describe('Terminal & Advanced Phase API Routes', () => {
       expect(res.status).toBe(200);
       const data = await res.json();
       expect(data).toEqual({ success: true });
-      expect(workflowService.stop).toHaveBeenCalledWith('implementation', 'auth', 'qa');
+      expect(workflowService.stop).toHaveBeenCalledWith(expect.any(String), 'implementation', 'auth', 'qa');
     });
 
     it('handles action: run-gate', async () => {

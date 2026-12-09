@@ -83,9 +83,19 @@ export function EpsPanel({ onBack, onOpenList, onFastTrack }: Props) {
 
       <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-4 mb-5">
         <div className="flex flex-wrap justify-between gap-2 items-center"><h3 className="font-semibold text-sm">Released requirements</h3><button className={button} disabled={busy || !view.configured} onClick={() => void act(async () => { const result = await request({ action: 'discover' }); setAvailable(result.requirements); setNotice({ text: `${result.requirements.length} released requirement(s) found.` }); })}>Browse EPS</button></div>
-        {available.length > 0 && <ul className="mt-3 divide-y divide-zinc-200 dark:divide-zinc-800">{available.map(r => <li key={r.id} className="py-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0"><p className="text-sm font-semibold break-words">{r.title}</p><p className="text-xs text-zinc-500">{r.stage} · {r.id}</p></div>
-          <button className={button} disabled={busy || view.bindings.some(b => b.requirement.id === r.id)} onClick={() => void act(async () => { const result = await request({ action: 'import', id: r.id }); await refresh(); setSelected(r.id); if (onFastTrack && result.setId) { onFastTrack(result.setId); } else { setNotice({ text: 'Imported into this project. Open its requirement list to create a feature.' }); } })}>{view.bindings.some(b => b.requirement.id === r.id) ? 'Imported' : 'Import to this project'}</button>
+        {available.length > 0 && <ul className="mt-3 divide-y divide-zinc-200 dark:divide-zinc-800">{available.map(r => <li key={r.id} className="py-3 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0"><p className="text-sm font-semibold break-words">{r.title}</p><p className="text-xs text-zinc-500">{r.stage} · {r.id}</p></div>
+            <button className={button} disabled={busy || view.bindings.some(b => b.requirement.id === r.id)} onClick={() => void act(async () => { const result = await request({ action: 'import', id: r.id }); await refresh(); setSelected(r.id); if (onFastTrack && result.setId) { onFastTrack(result.setId); } else { setNotice({ text: 'Imported into this project. Open its requirement list to create a feature.' }); } })}>{view.bindings.some(b => b.requirement.id === r.id) ? 'Imported' : 'Import to this project'}</button>
+          </div>
+          <details className="text-xs">
+            <summary className="cursor-pointer text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300">View business outcome & acceptance criteria</summary>
+            <div className="mt-2 rounded-lg bg-zinc-50 dark:bg-zinc-900 p-3 space-y-2">
+              <div><p className="font-semibold text-zinc-700 dark:text-zinc-300">Business outcome</p><p className="text-zinc-600 dark:text-zinc-400 whitespace-pre-wrap break-words">{r.businessOutcome}</p></div>
+              {r.acceptanceCriteria.length > 0 && <div><p className="font-semibold text-zinc-700 dark:text-zinc-300">Acceptance criteria</p><ul className="list-disc pl-4 text-zinc-600 dark:text-zinc-400">{r.acceptanceCriteria.map((a, i) => <li key={i}>{a}</li>)}</ul></div>}
+              {r.velocity && <p className="text-zinc-500">Velocity: {r.velocity}</p>}
+            </div>
+          </details>
         </li>)}</ul>}
       </div>
 
@@ -114,6 +124,7 @@ function EpsRequirementDetail({ binding: b, busy, onOpenList, act, mutate }: Det
   const [stage, setStage] = useState('');
   const [velocity, setVelocity] = useState('');
   const [manifest, setManifest] = useState('');
+  const [customChecks, setCustomChecks] = useState('');
   const [evidence, setEvidence] = useState('');
   const [checks, setChecks] = useState<Record<string, string>>({});
   const [confirmReplace, setConfirmReplace] = useState(false);
@@ -142,7 +153,11 @@ function EpsRequirementDetail({ binding: b, busy, onOpenList, act, mutate }: Det
       <p className="text-xs text-zinc-500 my-3">Feature progress is reported automatically when synchronization is enabled. Report production only after verifying deployment. Leave unknown compliance checks unchanged.</p>
       <form className="space-y-3" onSubmit={e => { e.preventDefault(); void act(async () => {
         const parsed = manifest.trim() ? JSON.parse(manifest) : undefined;
-        const flags = Object.fromEntries(Object.entries(checks).filter(([, value]) => value !== '').map(([key, value]) => [key, value === 'true']));
+        const extra: unknown = customChecks.trim() ? JSON.parse(customChecks) : {};
+        if (!extra || typeof extra !== 'object' || Array.isArray(extra) || Object.values(extra).some(value => typeof value !== 'boolean')) {
+          throw new Error('Additional compliance checks must be a JSON object with boolean values.');
+        }
+        const flags = { ...extra, ...Object.fromEntries(Object.entries(checks).filter(([, value]) => value !== '').map(([key, value]) => [key, value === 'true'])) };
         if (!stage && !velocity.trim() && !parsed && !Object.keys(flags).length) throw new Error('Choose a stage, progress label, manifest, or compliance check to report.');
         await mutate({ action: 'report', id: b.requirement.id, ...(stage ? { stage } : {}), ...(velocity.trim() ? { velocity: velocity.trim() } : {}), ...(parsed ? { manifest: parsed } : {}), ...(Object.keys(flags).length ? { checks: flags } : {}), evidence });
       }); }}>
@@ -150,6 +165,7 @@ function EpsRequirementDetail({ binding: b, busy, onOpenList, act, mutate }: Det
         <label className="block text-xs">Progress label<input className={`${field} mt-1`} maxLength={100} value={velocity} onChange={e => setVelocity(e.target.value)} placeholder="e.g. Ready for owner testing" /></label>
         <label className="block text-xs">PR, release, or test manifest (JSON object)<textarea className={`${field} mt-1 font-mono`} rows={3} value={manifest} onChange={e => setManifest(e.target.value)} placeholder={'{"pr":"https://…","tests":"passing"}'} /></label>
         <div className="grid gap-2 sm:grid-cols-2">{EPS_CHECKS.map(check => <label key={check} className="block text-xs">{check.replaceAll('_', ' ')}<select aria-label={`Compliance ${check}`} className={`${field} mt-1`} value={checks[check] ?? ''} onChange={e => setChecks(current => ({ ...current, [check]: e.target.value }))}><option value="">Unchanged{b.requirement.compliance?.[check] !== undefined ? ` (${b.requirement.compliance[check] ? 'pass' : 'fail'})` : ''}</option><option value="true">Pass — evidence verified</option><option value="false">Fail</option></select></label>)}</div>
+        <label className="block text-xs">Additional compliance checks (JSON object)<textarea className={`${field} mt-1 font-mono`} rows={2} value={customChecks} onChange={e => setCustomChecks(e.target.value)} placeholder={'{"accessibility":true}'} /><span className="text-zinc-500">EPS stores additional checks; its owner dashboard displays only the standard flags. Standard selections above take precedence.</span></label>
         <label className="block text-xs">Evidence (required)<textarea className={`${field} mt-1`} rows={2} required maxLength={5000} value={evidence} onChange={e => setEvidence(e.target.value)} placeholder="Test report, owner acceptance, or verified deployment reference" /></label>
         <button className={button} disabled={busy || b.unavailable || b.waitingForAnswer || !!b.conflict}>Send report to EPS</button>
       </form>

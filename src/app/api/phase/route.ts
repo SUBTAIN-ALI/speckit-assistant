@@ -39,7 +39,7 @@ export async function POST(req: Request) {
     }
 
     if (action === 'stop') {
-      const success = await workflowService.stop(phase, featureName, personaId);
+      const success = await workflowService.stop(workspacePath, phase, featureName, personaId);
       return NextResponse.json({ success });
     }
 
