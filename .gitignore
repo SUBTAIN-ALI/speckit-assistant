@@ -52,3 +52,9 @@ tmp-api-test-workspace/
 
 # Meeting transcripts and requirements (speckit-assistant) — kept local
 .specify/meetings/
+
+# Monorepo package build outputs
+packages/*/dist/
+
+# Custom server build output
+dist/server/

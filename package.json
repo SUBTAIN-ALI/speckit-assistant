@@ -8,8 +8,9 @@
   },
   "scripts": {
     "dev": "next dev",
-    "build": "next build && tsc -p tsconfig.bin.json",
+    "build": "next build && tsc -p tsconfig.bin.json && tsc -p tsconfig.server.json",
     "start": "next start",
+    "start:relay": "node dist/server/index.js",
     "test": "vitest run",
     "prepublishOnly": "pnpm run build"
   },
@@ -67,7 +68,9 @@
     "react-syntax-highlighter": "^16.1.1",
     "remark-gfm": "^4.0.1",
     "smol-toml": "^1.6.1",
-    "tailwind-merge": "^2.5.5"
+    "tailwind-merge": "^2.5.5",
+    "ws": "^8.18.0",
+    "@speckit/protocol": "workspace:*"
   },
   "devDependencies": {
     "@testing-library/dom": "^10.4.2",
@@ -86,6 +89,7 @@
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.16",
     "typescript": "^5.7.2",
+    "@types/ws": "^8.5.13",
     "vitest": "^2.1.8"
   }
 }

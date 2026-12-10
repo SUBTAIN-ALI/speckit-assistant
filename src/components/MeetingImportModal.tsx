@@ -5,6 +5,7 @@ import { X, Video, Upload, Loader2, CheckCircle2, AlertTriangle } from 'lucide-r
 import { ImportProgress, ImportStatus } from '../domain/models/meeting';
 import { RequirementsDoc } from '../domain/models/requirements';
 import { AUDIO_EXTENSIONS, DOCUMENT_EXTENSIONS, MAX_DOCUMENT_BYTES, documentTooLarge, isAudioFilename, isDocumentFilename } from '../domain/services/transcript';
+import { api } from '@/lib/apiClient';
 
 type Props = {
   isOpen: boolean;
@@ -84,12 +85,12 @@ export const MeetingImportModal: React.FC<Props> = ({ isOpen, zoomConnected, llm
         const form = new FormData();
         form.append('file', file.upload.file);
         if (title) form.append('title', title);
-        res = await fetch('/api/meeting/import', { method: 'POST', body: form, signal: controller.signal });
+        res = await api.fetch('/api/meeting/import', { method: 'POST', body: form, signal: controller.signal });
       } else {
         const body = tab === 'zoom'
           ? { link, title: title || undefined }
           : { transcript: file?.text ?? '', filename: file?.name, title: title || undefined };
-        res = await fetch('/api/meeting/import', {
+        res = await api.fetch('/api/meeting/import', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),

@@ -1,0 +1,23 @@
+{
+  "name": "@speckit/agent",
+  "version": "0.1.0",
+  "description": "Local agent daemon — runs on the user's machine, connects to the central Speckit server via WebSocket",
+  "main": "dist/daemon.js",
+  "bin": {
+    "speckit-agent": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "start": "node dist/cli.js"
+  },
+  "dependencies": {
+    "@speckit/protocol": "workspace:*",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.5.13",
+    "typescript": "^5.7.0"
+  },
+  "license": "MIT"
+}

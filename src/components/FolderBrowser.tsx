@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { ArrowUp, ChevronRight, Folder, FolderCheck, Loader2, X } from 'lucide-react';
+import { api } from '@/lib/apiClient';
 
 type Listing = {
   path: string;
@@ -29,7 +30,7 @@ export const FolderBrowser: React.FC<Props> = ({ startPath, onSelect, onClose })
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/workspace/browse${target ? `?path=${encodeURIComponent(target)}` : ''}`);
+      const res = await api.fetch(`/api/workspace/browse${target ? `?path=${encodeURIComponent(target)}` : ''}`);
       const data = await res.json();
       if (!res.ok) {
         setError(data.error || `Couldn’t open that folder (${res.status}).`);

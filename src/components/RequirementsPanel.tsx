@@ -17,6 +17,7 @@ import {
 } from '../domain/models/requirements';
 import { RequirementEditor } from './RequirementEditor';
 import { PRIORITY_CLS, PRIORITY_LABELS, STATUS_CLS, STATUS_LABELS, TYPE_LABELS } from './requirementLabels';
+import { api } from '@/lib/apiClient';
 
 type Props = {
   setId: string;
@@ -27,7 +28,7 @@ type Props = {
 };
 
 async function call<T>(url: string, init: RequestInit): Promise<T> {
-  const res = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...init });
+  const res = await api.fetch(url, { headers: { 'Content-Type': 'application/json' }, ...init });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
   return data as T;
@@ -121,7 +122,7 @@ export const RequirementsPanel: React.FC<Props> = ({ setId, doc, onDocChange, on
   });
 
   const openRaw = () => run(async () => {
-    const res = await fetch(`/api/file?${new URLSearchParams({ path: requirementsPath(setId) })}`);
+    const res = await api.fetch(`/api/file?${new URLSearchParams({ path: requirementsPath(setId) })}`);
     const data = await res.json();
     if (!res.ok) throw new Error(data.error);
     setRaw({ content: data.content, saving: false });

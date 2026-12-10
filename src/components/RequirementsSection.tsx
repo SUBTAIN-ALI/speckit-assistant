@@ -10,6 +10,7 @@ import { MeetingImportModal } from './MeetingImportModal';
 import { IntegrationsSettings } from './IntegrationsSettings';
 import { CreateFeaturesModal } from './CreateFeaturesModal';
 import { EpsPanel } from './EpsPanel';
+import { api } from '@/lib/apiClient';
 
 type Props = {
   agentConfig: AgentConfig;
@@ -57,7 +58,7 @@ export const RequirementsSection: React.FC<Props> = ({ agentConfig, agentLabel, 
 
   const loadSets = useCallback(async () => {
     try {
-      const res = await fetch('/api/requirements/sets');
+      const res = await api.fetch('/api/requirements/sets');
       const data = await res.json();
       if (res.ok) setSets(data.sets);
     } catch {
@@ -68,7 +69,7 @@ export const RequirementsSection: React.FC<Props> = ({ agentConfig, agentLabel, 
   const loadDoc = useCallback(async (id: string) => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/requirements?${new URLSearchParams({ set: id })}`);
+      const res = await api.fetch(`/api/requirements?${new URLSearchParams({ set: id })}`);
       const data = await res.json();
       setDoc(res.ok ? data.doc : null);
     } finally {
@@ -78,11 +79,11 @@ export const RequirementsSection: React.FC<Props> = ({ agentConfig, agentLabel, 
 
   useEffect(() => {
     loadSets();
-    fetch('/api/settings/integrations').then(r => r.json()).then(v => { if (!v.error) setView(v); }).catch(() => {});
+    api.fetch('/api/settings/integrations').then(r => r.json()).then(v => { if (!v.error) setView(v); }).catch(() => {});
   }, [loadSets]);
 
   const loadReadiness = useCallback(() => {
-    fetch('/api/requirements/readiness').then(r => r.json()).then(v => { if (!v.error) setReadiness(v); }).catch(() => {});
+    api.fetch('/api/requirements/readiness').then(r => r.json()).then(v => { if (!v.error) setReadiness(v); }).catch(() => {});
   }, []);
   // Re-check whenever settings change (engine, keys, Zoom) or the tab is shown.
   useEffect(() => { loadReadiness(); }, [view, tab, loadReadiness]);
@@ -124,7 +125,7 @@ export const RequirementsSection: React.FC<Props> = ({ agentConfig, agentLabel, 
 
   const createList = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await fetch('/api/requirements/sets', {
+    const res = await api.fetch('/api/requirements/sets', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: newTitle }),
     });
     const data = await res.json();
@@ -137,7 +138,7 @@ export const RequirementsSection: React.FC<Props> = ({ agentConfig, agentLabel, 
 
   const deleteList = async () => {
     if (!setId) return;
-    const res = await fetch(`/api/requirements/sets?${new URLSearchParams({ set: setId })}`, { method: 'DELETE' });
+    const res = await api.fetch(`/api/requirements/sets?${new URLSearchParams({ set: setId })}`, { method: 'DELETE' });
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
       return setBanner({ ok: false, text: data.error || 'Could not delete the list.' });
@@ -167,11 +168,11 @@ export const RequirementsSection: React.FC<Props> = ({ agentConfig, agentLabel, 
     setSettingUp(true);
     setSetupError(null);
     try {
-      const res = await fetch('/api/workspace/init', { method: 'POST' });
+      const res = await api.fetch('/api/workspace/init', { method: 'POST' });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
         // The board now has a Spec Kit project to show.
-        const st = await fetch('/api/state').then(r => r.json()).catch(() => null);
+        const st = await api.fetch('/api/state').then(r => r.json()).catch(() => null);
         if (st && !st.error) onStateChange(st);
       } else {
         const failed = (data.steps ?? []).find((s: { ok: boolean }) => !s.ok);
@@ -218,7 +219,7 @@ export const RequirementsSection: React.FC<Props> = ({ agentConfig, agentLabel, 
   const afterFeatures = async (state: WorkflowState | undefined) => {
     if (state) onStateChange(state);
     else {
-      const res = await fetch('/api/state');
+      const res = await api.fetch('/api/state');
       if (res.ok) onStateChange(await res.json());
     }
     if (setId) await loadDoc(setId);
@@ -233,7 +234,7 @@ export const RequirementsSection: React.FC<Props> = ({ agentConfig, agentLabel, 
     setTab('requirements');
     await loadSets();
     setSetId(id);
-    const res = await fetch(`/api/requirements?${new URLSearchParams({ set: id })}`);
+    const res = await api.fetch(`/api/requirements?${new URLSearchParams({ set: id })}`);
     const data = await res.json();
     if (res.ok && data.doc) {
       setDoc(data.doc);

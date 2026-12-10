@@ -12,6 +12,7 @@ import dynamic from 'next/dynamic';
 import { FileTree, TreeNode } from './FileTree';
 import { MarkdownPreview } from './MarkdownPreview';
 import { fmtUSD, fmtTokens, fmtDuration } from '../lib/format';
+import { api } from '@/lib/apiClient';
 
 // Lazy-loaded so react-syntax-highlighter only ships when a code file is opened.
 const CodeViewer = dynamic(() => import('./CodeViewer').then((m) => m.CodeViewer), {
@@ -94,7 +95,7 @@ export const HumanReviewModal: React.FC<HumanReviewModalProps> = ({
     setIsLoading(true);
     setError('');
 
-    fetch('/api/git?action=status')
+    api.fetch('/api/git?action=status')
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
         return res.json();
@@ -137,7 +138,7 @@ export const HumanReviewModal: React.FC<HumanReviewModalProps> = ({
     let isMounted = true;
     setFileDiff('Loading diff...');
 
-    fetch(`/api/git?action=diff&file=${encodeURIComponent(selectedFile)}`)
+    api.fetch(`/api/git?action=diff&file=${encodeURIComponent(selectedFile)}`)
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
         return res.json();
@@ -175,7 +176,7 @@ export const HumanReviewModal: React.FC<HumanReviewModalProps> = ({
 
     let isMounted = true;
     setTreeLoading(true);
-    fetch('/api/file/tree')
+    api.fetch('/api/file/tree')
       .then((res) => res.json())
       .then((data) => {
         if (!isMounted) return;
@@ -204,7 +205,7 @@ export const HumanReviewModal: React.FC<HumanReviewModalProps> = ({
     setViewMode('file');
     setMdRaw(false);
     setViewedLoading(true);
-    fetch(`/api/file?path=${encodeURIComponent(filePath)}`)
+    api.fetch(`/api/file?path=${encodeURIComponent(filePath)}`)
       .then((res) => res.json())
       .then((data) => {
         if (data.error) {

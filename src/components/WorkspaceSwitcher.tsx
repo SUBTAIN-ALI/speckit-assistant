@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, FolderOpen, FolderSearch, Loader2, X } from 'lucide-react';
 import { FolderBrowser } from './FolderBrowser';
+import { api } from '@/lib/apiClient';
 
 type WorkspaceInfo = { path: string; name: string; exists: boolean; specKit: boolean };
 
@@ -24,7 +25,7 @@ export const WorkspaceSwitcher: React.FC<Props> = ({ busy }) => {
 
   const load = async () => {
     try {
-      const res = await fetch('/api/workspace');
+      const res = await api.fetch('/api/workspace');
       const data = await res.json();
       if (res.ok) {
         setCurrent(data.current);
@@ -54,7 +55,7 @@ export const WorkspaceSwitcher: React.FC<Props> = ({ busy }) => {
     setError(null);
     setSwitching(target);
     try {
-      const res = await fetch('/api/workspace', {
+      const res = await api.fetch('/api/workspace', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ path: target }),
@@ -75,7 +76,7 @@ export const WorkspaceSwitcher: React.FC<Props> = ({ busy }) => {
   };
 
   const forget = async (target: string) => {
-    await fetch('/api/workspace', {
+    await api.fetch('/api/workspace', {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ path: target }),

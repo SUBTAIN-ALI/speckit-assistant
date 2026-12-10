@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { X, GitCommit, Upload, Loader2, AlertCircle, CheckCircle2, FileCode, FilePlus, FileX } from 'lucide-react';
+import { api } from '@/lib/apiClient';
 
 type ChangedFile = {
   path: string;
@@ -37,7 +38,7 @@ export const GitCommitModal: React.FC<GitCommitModalProps> = ({ isOpen, onClose,
     setLoading(true);
     setError('');
     try {
-      const res = await fetch('/api/git?action=status');
+      const res = await api.fetch('/api/git?action=status');
       const data = await res.json();
       if (data.error) {
         setError(data.error);
@@ -101,7 +102,7 @@ export const GitCommitModal: React.FC<GitCommitModalProps> = ({ isOpen, onClose,
     setCommitting(true);
     setError('');
     try {
-      const res = await fetch('/api/git', {
+      const res = await api.fetch('/api/git', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -128,7 +129,7 @@ export const GitCommitModal: React.FC<GitCommitModalProps> = ({ isOpen, onClose,
     setPushing(true);
     setPushError('');
     try {
-      const res = await fetch('/api/git', {
+      const res = await api.fetch('/api/git', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'push' }),

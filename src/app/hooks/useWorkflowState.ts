@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { WorkflowState, WorkflowPhase, PhaseStatus } from '@/domain/models/types';
 import { isWorkflowState } from '@/lib/workflowState';
+import { api } from '@/lib/apiClient';
 
 export function useWorkflowState(onExternalChange?: () => void) {
   const [state, setStateRaw] = useState<WorkflowState | null>(null);
@@ -27,7 +28,7 @@ export function useWorkflowState(onExternalChange?: () => void) {
 
   const fetchState = useCallback(async () => {
     try {
-      const res = await fetch('/api/state');
+      const res = await api.fetch('/api/state');
       const data = await res.json();
       setState(data);
       if (data && !data.expertiseProfile) {
@@ -40,7 +41,7 @@ export function useWorkflowState(onExternalChange?: () => void) {
 
   const handleLoadFile = useCallback(async (path: string) => {
     try {
-      const res = await fetch(`/api/file?path=${encodeURIComponent(path)}`);
+      const res = await api.fetch(`/api/file?path=${encodeURIComponent(path)}`);
       const data = await res.json();
       setSelectedFile(data);
     } catch (err) {
@@ -51,7 +52,7 @@ export function useWorkflowState(onExternalChange?: () => void) {
   const handleSaveFile = useCallback(async (content: string) => {
     if (!selectedFile) return;
     try {
-      const res = await fetch('/api/file', {
+      const res = await api.fetch('/api/file', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ path: selectedFile.path, content }),
@@ -70,7 +71,7 @@ export function useWorkflowState(onExternalChange?: () => void) {
     const filePath = selectedFile?.path;
     if (!filePath) return;
     try {
-      const res = await fetch('/api/task', {
+      const res = await api.fetch('/api/task', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ filePath, lineIndex, checked }),
@@ -89,7 +90,7 @@ export function useWorkflowState(onExternalChange?: () => void) {
 
   const handleSelectFeature = useCallback(async (name: string) => {
     try {
-      const res = await fetch('/api/state', {
+      const res = await api.fetch('/api/state', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ activeFeatureName: name }),
@@ -113,7 +114,7 @@ export function useWorkflowState(onExternalChange?: () => void) {
     e.preventDefault();
     if (!newFeatureName.trim()) return;
     try {
-      const res = await fetch('/api/feature', {
+      const res = await api.fetch('/api/feature', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: newFeatureName.trim() }),
@@ -132,7 +133,7 @@ export function useWorkflowState(onExternalChange?: () => void) {
   const handleDeleteFeature = useCallback(async (name: string) => {
     if (!confirm(`Are you sure you want to delete feature "${name}"?`)) return;
     try {
-      const res = await fetch('/api/feature', {
+      const res = await api.fetch('/api/feature', {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name }),
@@ -149,7 +150,7 @@ export function useWorkflowState(onExternalChange?: () => void) {
 
   const handleApprovePhase = useCallback(async (phase: WorkflowPhase, featureName: string | null) => {
     try {
-      const res = await fetch('/api/phase', {
+      const res = await api.fetch('/api/phase', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -167,7 +168,7 @@ export function useWorkflowState(onExternalChange?: () => void) {
 
   const handleDiscardPhase = useCallback(async (phase: WorkflowPhase, featureName: string | null) => {
     try {
-      const res = await fetch('/api/phase', {
+      const res = await api.fetch('/api/phase', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -206,7 +207,7 @@ export function useWorkflowState(onExternalChange?: () => void) {
 
     function connect() {
       if (unmounted) return;
-      es = new EventSource('/api/state/watch');
+      es = api.subscribe('/api/state/watch');
 
       es.addEventListener('update', (event) => {
         retryDelay = 1_000;

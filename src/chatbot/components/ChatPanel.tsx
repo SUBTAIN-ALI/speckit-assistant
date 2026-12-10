@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Send, Square, Trash2, Plus, ChevronDown, Maximize2, Minimize2, RefreshCw, Upload, AlertTriangle, Loader2 } from 'lucide-react';
 import { ChatMarkdownRenderer } from '../../components/ChatMarkdownRenderer';
+import { api } from '../../lib/apiClient';
 import { readSse } from '../../lib/sse';
 import { parseCitations, stripCitations } from '../domain/CitationParser';
 import { CitationView } from './CitationView';
@@ -74,7 +75,7 @@ export const ChatPanel: React.FC<Props> = ({ active, expanded, onExpandToggle })
 
   const loadConversations = useCallback(async () => {
     try {
-      const res = await fetch('/api/chatbot/conversations');
+      const res = await api.fetch('/api/chatbot/conversations');
       if (res.ok) {
         const data = await res.json();
         setConversations(data.conversations || []);
@@ -99,7 +100,7 @@ export const ChatPanel: React.FC<Props> = ({ active, expanded, onExpandToggle })
     let cancelled = false;
     const poll = async () => {
       try {
-        const res = await fetch('/api/chatbot/status');
+        const res = await api.fetch('/api/chatbot/status');
         if (res.ok && !cancelled) {
           const data = await res.json();
           setImplRunning(data.implementationRunning ?? false);
@@ -114,7 +115,7 @@ export const ChatPanel: React.FC<Props> = ({ active, expanded, onExpandToggle })
 
   const loadConversation = useCallback(async (id: string) => {
     try {
-      const res = await fetch(`/api/chatbot/conversations/${id}`);
+      const res = await api.fetch(`/api/chatbot/conversations/${id}`);
       if (res.ok) {
         const conv = await res.json();
         setActiveId(id);
@@ -157,7 +158,7 @@ export const ChatPanel: React.FC<Props> = ({ active, expanded, onExpandToggle })
 
     try {
       const controller = new AbortController();
-      let res = await fetch('/api/chatbot/chat', {
+      let res = await api.fetch('/api/chatbot/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ conversationId: activeId, message: text }),
@@ -165,7 +166,7 @@ export const ChatPanel: React.FC<Props> = ({ active, expanded, onExpandToggle })
       });
       if (res.status === 503) {
         await new Promise(r => setTimeout(r, 1500));
-        res = await fetch('/api/chatbot/chat', {
+        res = await api.fetch('/api/chatbot/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ conversationId: activeId, message: text }),
@@ -187,7 +188,7 @@ export const ChatPanel: React.FC<Props> = ({ active, expanded, onExpandToggle })
       stopRef.current = () => {
         controller.abort();
         if (newConvId) {
-          fetch(`/api/chatbot/conversations/${newConvId}/stop`, { method: 'POST' }).catch(() => {});
+          api.fetch(`/api/chatbot/conversations/${newConvId}/stop`, { method: 'POST' }).catch(() => {});
         }
       };
 
@@ -214,7 +215,7 @@ export const ChatPanel: React.FC<Props> = ({ active, expanded, onExpandToggle })
 
           const proposal = detectKnowledgeProposal(accumulated);
           if (proposal) {
-            fetch('/api/chatbot/knowledge', {
+            api.fetch('/api/chatbot/knowledge', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ action: 'prepare', ...proposal }),
@@ -268,7 +269,7 @@ export const ChatPanel: React.FC<Props> = ({ active, expanded, onExpandToggle })
     const lastUser = lastUserMsgRef.current;
     if (!lastUser || chatState === 'investigating') return;
     if (activeId) {
-      await fetch(`/api/chatbot/conversations/${activeId}/stop`, { method: 'POST' }).catch(() => {});
+      await api.fetch(`/api/chatbot/conversations/${activeId}/stop`, { method: 'POST' }).catch(() => {});
     }
     setMessages(prev => {
       const next = [...prev];
@@ -299,7 +300,7 @@ export const ChatPanel: React.FC<Props> = ({ active, expanded, onExpandToggle })
 
   const handleDelete = useCallback(async (id: string) => {
     try {
-      await fetch(`/api/chatbot/conversations/${id}`, { method: 'DELETE' });
+      await api.fetch(`/api/chatbot/conversations/${id}`, { method: 'DELETE' });
       if (activeId === id) startNewConversation();
       loadConversations();
     } catch { /* ignore */ }
@@ -308,7 +309,7 @@ export const ChatPanel: React.FC<Props> = ({ active, expanded, onExpandToggle })
   const handleKnowledgeApprove = useCallback(async () => {
     if (!knowledgeChange) return;
     try {
-      await fetch('/api/chatbot/knowledge', {
+      await api.fetch('/api/chatbot/knowledge', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'save', slug: knowledgeChange.slug, title: knowledgeChange.title, content: knowledgeChange.proposedContent }),
@@ -321,7 +322,7 @@ export const ChatPanel: React.FC<Props> = ({ active, expanded, onExpandToggle })
     if (!knowledgeChange || !knowledgeChange.previousContent) return;
     const merged = knowledgeChange.previousContent + '\n\n' + knowledgeChange.proposedContent;
     try {
-      await fetch('/api/chatbot/knowledge', {
+      await api.fetch('/api/chatbot/knowledge', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'save', slug: knowledgeChange.slug, title: knowledgeChange.title, content: merged }),
@@ -342,7 +343,7 @@ export const ChatPanel: React.FC<Props> = ({ active, expanded, onExpandToggle })
       const form = new FormData();
       form.append('file', file);
       try {
-        const res = await fetch('/api/chatbot/knowledge/upload', { method: 'POST', body: form });
+        const res = await api.fetch('/api/chatbot/knowledge/upload', { method: 'POST', body: form });
         if (!res.ok) {
           const err = await res.json().catch(() => ({ error: 'Upload failed' }));
           setError(err.error || 'Upload failed');

@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ExternalLink, Loader2, Monitor, Play, RotateCw, Square, Wand2, Wrench } from 'lucide-react';
 import { PreviewConfig, PreviewStatus, normalizePath, stripAnsi } from '../domain/models/preview';
 import { readSse } from '../lib/sse';
+import { api } from '@/lib/apiClient';
 
 type View = { config: PreviewConfig | null; configError?: string; status: PreviewStatus };
 
@@ -27,7 +28,7 @@ export const PreviewPanel: React.FC<Props> = ({ active, featureName }) => {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch('/api/preview');
+      const res = await api.fetch('/api/preview');
       const data = await res.json();
       if (res.ok) setView(data);
     } catch {
@@ -56,7 +57,7 @@ export const PreviewPanel: React.FC<Props> = ({ active, featureName }) => {
     setBusy(action);
     setError(null);
     try {
-      const res = await fetch('/api/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action }) });
+      const res = await api.fetch('/api/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action }) });
       const data = await res.json();
       if (!res.ok) setError(data.error);
       else setView(data);
@@ -69,7 +70,7 @@ export const PreviewPanel: React.FC<Props> = ({ active, featureName }) => {
     setBusy('save');
     setError(null);
     try {
-      const res = await fetch('/api/preview', {
+      const res = await api.fetch('/api/preview', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...view?.config, command: form.command, cwd: form.cwd, path: form.path || undefined }),
@@ -87,7 +88,7 @@ export const PreviewPanel: React.FC<Props> = ({ active, featureName }) => {
     setAgentResult(null);
     setError(null);
     try {
-      const res = await fetch('/api/preview/agent', {
+      const res = await api.fetch('/api/preview/agent', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mode, feature: featureName }),

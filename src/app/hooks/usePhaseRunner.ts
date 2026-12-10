@@ -9,6 +9,7 @@ import {
 } from '@/domain/models/types';
 import type { AgentConsoleHandle } from '@/components/AgentConsole';
 import { isWorkflowState } from '@/lib/workflowState';
+import { api } from '@/lib/apiClient';
 
 const PHASE_LABELS: Record<WorkflowPhase, string> = {
   constitution: 'Constitution',
@@ -164,7 +165,7 @@ export function usePhaseRunner(deps: PhaseRunnerDeps) {
     setRunningPhase({ phase, featureName: featureName || state?.activeFeatureName || null });
 
     try {
-      const response = await fetch('/api/phase', {
+      const response = await api.fetch('/api/phase', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -188,7 +189,7 @@ export function usePhaseRunner(deps: PhaseRunnerDeps) {
     setRunningPhase({ phase: 'implementation', featureName });
     try {
       if (state?.activeFeatureName !== featureName) await handleSelectFeature(featureName);
-      const response = await fetch('/api/phase', {
+      const response = await api.fetch('/api/phase', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'quick-build', phase: 'implementation', featureName, agentConfig, personas: personaConfigs }),
@@ -212,7 +213,7 @@ export function usePhaseRunner(deps: PhaseRunnerDeps) {
     setRunningPhase({ phase: 'implementation', featureName: feature });
 
     try {
-      const response = await fetch('/api/phase', {
+      const response = await api.fetch('/api/phase', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -235,7 +236,7 @@ export function usePhaseRunner(deps: PhaseRunnerDeps) {
     setRunningPhase({ phase: 'implementation', featureName });
 
     try {
-      const response = await fetch('/api/phase', {
+      const response = await api.fetch('/api/phase', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -259,7 +260,7 @@ export function usePhaseRunner(deps: PhaseRunnerDeps) {
     try {
       const targetFeature = featureName || state?.activeFeatureName || null;
       const personaId = activePersonaId();
-      await fetch('/api/phase', {
+      await api.fetch('/api/phase', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -278,7 +279,7 @@ export function usePhaseRunner(deps: PhaseRunnerDeps) {
 
   const handleFinishPhase = useCallback(async (phase: WorkflowPhase, featureName: string | null) => {
     try {
-      const res = await fetch('/api/phase', {
+      const res = await api.fetch('/api/phase', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'finish', phase, featureName: featureName || state?.activeFeatureName || null }),
@@ -294,7 +295,7 @@ export function usePhaseRunner(deps: PhaseRunnerDeps) {
 
   const handleAgentInput = useCallback((data: string) => {
     if (runningPhase) {
-      fetch('/api/phase', {
+      api.fetch('/api/phase', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -327,7 +328,7 @@ export function usePhaseRunner(deps: PhaseRunnerDeps) {
 
   const handleAgentResize = useCallback((cols: number, rows: number) => {
     if (!runningPhase) return;
-    fetch('/api/phase', {
+    api.fetch('/api/phase', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

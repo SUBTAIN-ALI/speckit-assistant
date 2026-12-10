@@ -8,6 +8,7 @@ import { FeatureGroup, slugify } from '../domain/services/featureGrouping';
 import { stripAnsi } from '../domain/services/CostMeter';
 import { readSse } from '../lib/sse';
 import { PRIORITY_CLS, PRIORITY_LABELS, TYPE_LABELS } from './requirementLabels';
+import { api } from '@/lib/apiClient';
 
 type Props = {
   isOpen: boolean;
@@ -99,7 +100,7 @@ export const CreateFeaturesModal: React.FC<Props> = ({
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch('/api/requirements/grouping', {
+      const res = await api.fetch('/api/requirements/grouping', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ set: setId, ids }),
       });
       const data = await res.json();
@@ -168,7 +169,7 @@ export const CreateFeaturesModal: React.FC<Props> = ({
     abortRef.current = controller;
     let finalState: WorkflowState | undefined;
     try {
-      const res = await fetch('/api/requirements/features', {
+      const res = await api.fetch('/api/requirements/features', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(feature ? { set: setId, feature, agentConfig } : { set: setId, groups: groupsToCreate, agentConfig }),

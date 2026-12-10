@@ -12,6 +12,7 @@ import { Terminal as XTerm } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { Terminal as TerminalIcon, Trash2 } from 'lucide-react';
+import { api } from '@/lib/apiClient';
 
 export interface AgentConsoleHandle {
   write: (data: string) => void;
@@ -48,7 +49,7 @@ export const AgentConsole = forwardRef<AgentConsoleHandle, AgentConsoleProps>(
       const formData = new FormData();
       formData.append('file', file);
       try {
-        const res = await fetch('/api/evidence', { method: 'POST', body: formData });
+        const res = await api.fetch('/api/evidence', { method: 'POST', body: formData });
         const data = await res.json();
         if (data.error) {
           xtermRef.current?.write(`\r\n\x1b[31m✗ Upload failed: ${data.error}\x1b[0m\r\n`);

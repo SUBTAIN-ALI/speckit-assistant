@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { api } from '@/lib/apiClient';
 import { AgentConfig, PersonaConfig, UserExpertiseProfile } from '@/domain/models/types';
 import { DEFAULT_PERSONAS } from '@/domain/models/personas';
 import { AgentsFile, DEFAULT_AGENTS, toAgentConfig, activeAgent } from '@/domain/models/agents';
@@ -32,7 +33,7 @@ export function useConfigStore(deps: ConfigStoreDeps) {
 
   const fetchAgents = useCallback(async () => {
     try {
-      const res = await fetch('/api/agents');
+      const res = await api.fetch('/api/agents');
       if (res.ok) setAgentsFile(await res.json());
     } catch (err) {
       console.error('Failed to fetch agents:', err);
@@ -42,7 +43,7 @@ export function useConfigStore(deps: ConfigStoreDeps) {
   const handleSaveAgents = useCallback(async (file: AgentsFile) => {
     setAgentsFile(file);
     try {
-      await fetch('/api/agents', {
+      await api.fetch('/api/agents', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(file),
@@ -57,7 +58,7 @@ export function useConfigStore(deps: ConfigStoreDeps) {
 
   const fetchMcp = useCallback(async () => {
     try {
-      const res = await fetch('/api/mcp');
+      const res = await api.fetch('/api/mcp');
       if (res.ok) setMcpFile(await res.json());
     } catch (err) {
       console.error('Failed to fetch MCP servers:', err);
@@ -67,7 +68,7 @@ export function useConfigStore(deps: ConfigStoreDeps) {
   const handleSaveMcp = useCallback(async (file: McpFile) => {
     setMcpFile(file);
     try {
-      await fetch('/api/mcp', {
+      await api.fetch('/api/mcp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(file),
@@ -78,7 +79,7 @@ export function useConfigStore(deps: ConfigStoreDeps) {
   }, []);
 
   const handleApplyMcp = useCallback(async (agentId: string) => {
-    const res = await fetch('/api/mcp/apply', {
+    const res = await api.fetch('/api/mcp/apply', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ agentId }),
@@ -91,7 +92,7 @@ export function useConfigStore(deps: ConfigStoreDeps) {
 
   const fetchSpecAgents = useCallback(async () => {
     try {
-      const res = await fetch('/api/spec-agents');
+      const res = await api.fetch('/api/spec-agents');
       if (res.ok) setSpecAgentsFile(await res.json());
     } catch (err) {
       console.error('Failed to fetch spec agents:', err);
@@ -101,7 +102,7 @@ export function useConfigStore(deps: ConfigStoreDeps) {
   const handleSaveSpecAgents = useCallback(async (file: SpecAgentsFile) => {
     setSpecAgentsFile(file);
     try {
-      await fetch('/api/spec-agents', {
+      await api.fetch('/api/spec-agents', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(file),
@@ -112,7 +113,7 @@ export function useConfigStore(deps: ConfigStoreDeps) {
   }, []);
 
   const handleApplySpecAgents = useCallback(async () => {
-    const res = await fetch('/api/spec-agents/apply', {
+    const res = await api.fetch('/api/spec-agents/apply', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(specAgentsFile),
@@ -125,7 +126,7 @@ export function useConfigStore(deps: ConfigStoreDeps) {
 
   const fetchDevOpsAgents = useCallback(async () => {
     try {
-      const res = await fetch('/api/devops-agents');
+      const res = await api.fetch('/api/devops-agents');
       if (res.ok) setDevopsAgentsFile(await res.json());
     } catch (err) {
       console.error('Failed to fetch devops agents:', err);
@@ -135,7 +136,7 @@ export function useConfigStore(deps: ConfigStoreDeps) {
   const handleSaveDevOpsAgents = useCallback(async (file: DevOpsAgentsFile) => {
     setDevopsAgentsFile(file);
     try {
-      await fetch('/api/devops-agents', {
+      await api.fetch('/api/devops-agents', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(file),
@@ -151,7 +152,7 @@ export function useConfigStore(deps: ConfigStoreDeps) {
 
   const fetchPersonas = useCallback(async () => {
     try {
-      const res = await fetch('/api/personas');
+      const res = await api.fetch('/api/personas');
       if (res.ok) {
         const data = await res.json();
         setPersonaConfigs(data);
@@ -164,7 +165,7 @@ export function useConfigStore(deps: ConfigStoreDeps) {
   const handleSavePersonasList = useCallback(async (next: PersonaConfig[]) => {
     setPersonaConfigs(next);
     try {
-      await fetch('/api/personas', {
+      await api.fetch('/api/personas', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(next),
@@ -179,7 +180,7 @@ export function useConfigStore(deps: ConfigStoreDeps) {
     setPersonaConfigs(next);
     setEditingPersona(null);
     try {
-      await fetch('/api/personas', {
+      await api.fetch('/api/personas', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(next),
@@ -195,7 +196,7 @@ export function useConfigStore(deps: ConfigStoreDeps) {
 
   const fetchExecutions = useCallback(async () => {
     try {
-      const res = await fetch('/api/executions');
+      const res = await api.fetch('/api/executions');
       if (res.ok) setExecutions((await res.json()).executions || []);
     } catch (err) {
       console.error('Failed to fetch executions:', err);
@@ -234,7 +235,7 @@ export function useConfigStore(deps: ConfigStoreDeps) {
     agentConsoleRef.current?.write(`\x1b[36m=== DevOps: ${agent?.label || agentId} ===\x1b[0m\r\n`);
     setRunningDevOps(agentId);
     try {
-      const response = await fetch('/api/devops/run', {
+      const response = await api.fetch('/api/devops/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ agentId, featureName: featureName || null, agentConfig }),
@@ -258,7 +259,7 @@ export function useConfigStore(deps: ConfigStoreDeps) {
 
   const fetchExtensions = useCallback(async () => {
     try {
-      const res = await fetch('/api/extensions');
+      const res = await api.fetch('/api/extensions');
       if (res.ok) setExtState(await res.json());
     } catch (err) {
       console.error('Failed to fetch extensions:', err);
@@ -266,7 +267,7 @@ export function useConfigStore(deps: ConfigStoreDeps) {
   }, []);
 
   const handleExtensionAction = useCallback(async (a: ExtensionAction) => {
-    const res = await fetch('/api/extensions', {
+    const res = await api.fetch('/api/extensions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(a),
@@ -287,7 +288,7 @@ export function useConfigStore(deps: ConfigStoreDeps) {
     callbacks: { setShowExpertiseAssessment: (v: boolean) => void; fetchState: () => Promise<void> }
   ) => {
     try {
-      await fetch('/api/expertise', {
+      await api.fetch('/api/expertise', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(profile),

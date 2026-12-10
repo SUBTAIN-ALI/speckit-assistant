@@ -1,3 +1,6 @@
+packages:
+  - "packages/*"
+
 allowBuilds:
   # Native terminal backend; must compile against the local Node ABI.
   node-pty: true

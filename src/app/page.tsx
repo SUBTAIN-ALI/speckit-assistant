@@ -7,6 +7,7 @@ const TerminalPanel = dynamic(() => import('@/components/TerminalPanel'), {
   ssr: false,
 });
 
+import { api } from '@/lib/apiClient';
 import {
   WorkflowPhase,
   AgentConfig,
@@ -153,7 +154,7 @@ export default function Dashboard() {
   const [workspaceSpecKit, setWorkspaceSpecKit] = useState<boolean | null>(null);
 
   useEffect(() => {
-    fetch('/api/workspace')
+    api.fetch('/api/workspace')
       .then(r => r.json())
       .then(data => {
         if (data.current) setWorkspaceSpecKit(data.current.specKit);
@@ -166,13 +167,13 @@ export default function Dashboard() {
   const showGettingStarted = !guideDismissed && !hasFeatures && workflow.state !== null && workspaceSpecKit !== null;
 
   const handleSetUpSpecKit = async () => {
-    const res = await fetch('/api/workspace/init', { method: 'POST' });
+    const res = await api.fetch('/api/workspace/init', { method: 'POST' });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.success) {
       throw new Error(data.error || 'Setup failed.');
     }
     setWorkspaceSpecKit(true);
-    const st = await fetch('/api/state').then(r => r.json()).catch(() => null);
+    const st = await api.fetch('/api/state').then(r => r.json()).catch(() => null);
     if (st && !st.error) workflow.setState(st);
   };
 
@@ -206,7 +207,7 @@ export default function Dashboard() {
     setBrowserTestStatus('checking-chrome');
     setBrowserTestResult(null);
     try {
-      const res = await fetch('/api/browser-test', {
+      const res = await api.fetch('/api/browser-test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -282,7 +283,7 @@ export default function Dashboard() {
     if (targetIndex > currentIndex) {
       for (let i = currentIndex; i < targetIndex; i++) {
         const phaseToApprove = phasesOrder[i];
-        const res = await fetch('/api/phase', {
+        const res = await api.fetch('/api/phase', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -301,7 +302,7 @@ export default function Dashboard() {
       }
     } else {
       const targetPhase = targetColKey as WorkflowPhase;
-      const res = await fetch('/api/phase', {
+      const res = await api.fetch('/api/phase', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

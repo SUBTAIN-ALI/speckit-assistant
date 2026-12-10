@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2, Send, Trash2 } from 'lucide-react';
 import { ChatMarkdownRenderer } from './ChatMarkdownRenderer';
 import { readSse } from '../lib/sse';
+import { api } from '@/lib/apiClient';
 
 type Message = {
   role: 'user' | 'assistant';
@@ -56,7 +57,7 @@ export const ChatPanel: React.FC<Props> = ({ active }) => {
       const controller = new AbortController();
       abortRef.current = controller;
 
-      const res = await fetch('/api/chat', {
+      const res = await api.fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ messages: apiMessages }),

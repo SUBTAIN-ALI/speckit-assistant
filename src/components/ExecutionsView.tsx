@@ -10,6 +10,7 @@ import { ExecutionRecord, ExecutionKind, ExecutionStatus } from '../domain/model
 import { DevOpsAgent, DevOpsCategory } from '../domain/models/devopsAgents';
 import { fmtUSD, fmtTokens, fmtDuration, fmtClock } from '../lib/format';
 import ExecutionGraph from './ExecutionGraph';
+import { api } from '@/lib/apiClient';
 
 type ExecutionsViewProps = {
   state: WorkflowState;
@@ -69,7 +70,7 @@ export const ExecutionsView: React.FC<ExecutionsViewProps> = ({
     setLog('');
     setLogLoading(true);
     try {
-      const res = await fetch(`/api/executions/log?id=${encodeURIComponent(id)}`);
+      const res = await api.fetch(`/api/executions/log?id=${encodeURIComponent(id)}`);
       const data = await res.json();
       setLog(data.log || '(no output captured)');
     } catch (e: any) {

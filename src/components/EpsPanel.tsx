@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { EPS_CHECKS, EPS_ENDPOINTS, EPS_STAGES, EpsBinding, EpsEnvironment, EpsRequirement, EpsState } from '../domain/models/eps';
+import { api } from '@/lib/apiClient';
 
 type View = EpsState & { configured: boolean };
 type Props = { onBack: () => void; onOpenList: (setId: string) => void; onFastTrack?: (setId: string) => void };
@@ -9,7 +10,7 @@ const button = 'px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700
 const field = 'w-full px-3 py-2 text-sm rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950';
 
 async function request(body?: Record<string, unknown>, method = 'POST') {
-  const res = await fetch('/api/eps', body ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { cache: 'no-store' });
+  const res = await api.fetch('/api/eps', body ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { cache: 'no-store' });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || 'EPS request failed.');
   return data;
