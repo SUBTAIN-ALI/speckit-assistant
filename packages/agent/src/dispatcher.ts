@@ -1,10 +1,7 @@
 import type { BridgeRequest } from "@speckit/protocol";
 import { handleWorkspace } from "./handlers/workspace";
 import { handleFile } from "./handlers/file";
-import { handleState } from "./handlers/state";
-import { handleTerminal } from "./handlers/terminal";
 import { handleGit } from "./handlers/git";
-import { handlePhase } from "./handlers/phase";
 
 export type HandlerResult =
   | { status: number; body?: unknown; headers?: Record<string, string> }
@@ -15,6 +12,7 @@ export type Handler = (
   method: string,
   body: unknown,
   query?: Record<string, string>,
+  requestPath?: string,
 ) => Promise<HandlerResult>;
 
 interface Route {
@@ -22,14 +20,13 @@ interface Route {
   handler: Handler;
 }
 
+// Only routes that do pure filesystem / exec operations are handled here.
+// Everything else returns 404, which makes the server fall through to its
+// local Next.js handler (DI-backed services that need the full app).
 const routes: Route[] = [
   { pattern: /^\/api\/workspace(\/.*)?$/, handler: handleWorkspace },
   { pattern: /^\/api\/file(\/.*)?$/, handler: handleFile },
-  { pattern: /^\/api\/state$/, handler: handleState },
-  { pattern: /^\/api\/terminal\/input$/, handler: handleTerminal },
-  { pattern: /^\/api\/terminal\/resize$/, handler: handleTerminal },
   { pattern: /^\/api\/git$/, handler: handleGit },
-  { pattern: /^\/api\/phase$/, handler: handlePhase },
 ];
 
 export async function dispatch(
@@ -38,7 +35,7 @@ export async function dispatch(
 ): Promise<HandlerResult> {
   for (const route of routes) {
     if (route.pattern.test(req.path)) {
-      return route.handler(workspacePath, req.method, req.body, req.query);
+      return route.handler(workspacePath, req.method, req.body, req.query, req.path);
     }
   }
   return { status: 404, body: { error: `No handler for ${req.path}` } };

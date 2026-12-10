@@ -66,20 +66,20 @@ function showHelp() {
 🌱 Spec Rabbit CLI
 
 Usage:
-  speckit-assistant                   Start the Web UI server
-  speckit-assistant status            Show current SDD workflow status
-  speckit-assistant approve <phase> [feature]   Approve a phase
-  speckit-assistant discard <phase> [feature]   Reset/discard a phase
-  speckit-assistant create <feature>  Create a new feature folder
-  speckit-assistant delete <feature>  Delete a feature folder
-  speckit-assistant import <file|zoom-link> [--title <name>]   Import a meeting (transcript, recording or Zoom link) or a requirements document (PDF, Word…) into a new requirement list
-  speckit-assistant requirements [list]                        List requirement lists, or one list's requirements
-  speckit-assistant create-features <list> [--single] [--all]  Create Spec Kit features from accepted requirements
-  speckit-assistant run <phase> [feature] [--agent <type>] [--prompt <text>]  Run an agent phase
+  spec-rabbit                         Start the Web UI server
+  spec-rabbit status            Show current SDD workflow status
+  spec-rabbit approve <phase> [feature]   Approve a phase
+  spec-rabbit discard <phase> [feature]   Reset/discard a phase
+  spec-rabbit create <feature>  Create a new feature folder
+  spec-rabbit delete <feature>  Delete a feature folder
+  spec-rabbit import <file|zoom-link> [--title <name>]   Import a meeting (transcript, recording or Zoom link) or a requirements document (PDF, Word…) into a new requirement list
+  spec-rabbit requirements [list]                        List requirement lists, or one list's requirements
+  spec-rabbit create-features <list> [--single] [--all]  Create Spec Kit features from accepted requirements
+  spec-rabbit run <phase> [feature] [--agent <type>] [--prompt <text>]  Run an agent phase
 
 Options:
   -w, --workspace <path>              Specify target workspace path (default: current directory)
-  -p, --port <number>                 Specify Web UI server port (default: 18080)
+  -p, --port <number>                 Specify Web UI server port (default: 3000)
   --agent <claude|gemini|copilot>     AI agent to use for run command (default: claude)
   --prompt <text>                     User refinements or prompt additions for the run
   --help                              Show this help menu
@@ -102,46 +102,39 @@ if (firstArg && subcommands.includes(firstArg)) {
 // --- Web Server Launcher ---
 function startWebServer() {
   const portFlagIndex = args.findIndex(arg => arg === '-p' || arg === '--port');
-  const port = portFlagIndex !== -1 && args[portFlagIndex + 1] ? args[portFlagIndex + 1] : '18080';
+  const port = portFlagIndex !== -1 && args[portFlagIndex + 1] ? args[portFlagIndex + 1] : '3000';
 
-  console.log(`\n🌱 Spec Rabbit Web Server`);
+  console.log(`\n🌱 Spec Rabbit`);
   console.log(`📂 Workspace: ${workspacePath}`);
-  console.log(`🔌 Starting server on port ${port}...\n`);
+  console.log(`🔌 Starting on port ${port}...\n`);
 
-  // Server files are compiled in the same parent directory
   const appDir = path.resolve(__dirname, '../..');
-  let nextBin = '';
-  try {
-    const nextPkg = require.resolve('next/package.json', { paths: [appDir] });
-    nextBin = path.join(path.dirname(nextPkg), 'dist', 'bin', 'next');
-  } catch (err) {
-    nextBin = path.join(appDir, 'node_modules', 'next', 'dist', 'bin', 'next');
-  }
+  const serverEntry = path.join(appDir, 'dist', 'server', 'index.js');
 
-  if (!fs.existsSync(nextBin)) {
-    console.error(`Error: next binary not found at ${nextBin}`);
-    console.error(`Please make sure next is installed.`);
+  if (!fs.existsSync(serverEntry)) {
+    console.error(`Error: server not found at ${serverEntry}`);
+    console.error(`Run "npm run build" first, or reinstall the package.`);
     process.exit(1);
   }
 
-  // Bind to loopback only: the API can spawn agent CLIs and holds the user's
-  // API keys / Zoom tokens, so it must not be reachable from the network.
-  const child = spawn(process.execPath, [nextBin, 'start', '-p', port, '-H', '127.0.0.1'], {
+  const child = spawn(process.execPath, [serverEntry], {
     cwd: appDir,
     stdio: 'inherit',
     env: {
       ...process.env,
+      PORT: port,
+      HOSTNAME: '127.0.0.1',
+      NODE_ENV: 'production',
       WORKSPACE_PATH: workspacePath,
-      // Lets the API locate the app's bundled extensions/ dir at runtime.
       SPECKIT_ASSISTANT_ROOT: appDir
     }
   });
 
   setTimeout(() => {
     const url = `http://localhost:${port}`;
-    console.log(`\n🚀 Spec Rabbit available at: ${url}`);
+    console.log(`\n🚀 Spec Rabbit ready at: ${url}`);
     open(url).catch(() => {});
-  }, 2500);
+  }, 3000);
 
   child.on('exit', (code) => {
     process.exit(code || 0);
@@ -291,14 +284,14 @@ async function importMeeting(cmdArgs: string[]) {
   const out = await meetingImportService.import({ workspacePath, input, title }, p => console.log(`  · ${p.message}`));
   if (out.status !== 'ok') throw new Error(out.message);
   console.log(`✅ ${out.message}`);
-  console.log(`   List: ${out.setId}  (speckit-assistant requirements ${out.setId})`);
+  console.log(`   List: ${out.setId}  (spec-rabbit requirements ${out.setId})`);
 }
 
 async function listRequirements(cmdArgs: string[]) {
   const setId = cmdArgs[0] && !cmdArgs[0].startsWith('-') ? cmdArgs[0] : null;
   if (!setId) {
     const sets = await requirementsService.list(workspacePath);
-    if (sets.length === 0) return console.log('No requirement lists yet. Run: speckit-assistant import <file>');
+    if (sets.length === 0) return console.log('No requirement lists yet. Run: spec-rabbit import <file>');
     for (const s of sets) console.log(`${s.id}  ${s.title}  (${s.total} req, ${s.accepted} accepted, ${s.linked} in features)`);
     return;
   }

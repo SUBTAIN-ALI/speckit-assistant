@@ -1,14 +1,16 @@
 {
-  "name": "speckit-assistant",
+  "name": "spec-rabbit",
   "version": "0.4.0",
-  "description": "Visual orchestrator for Spec-Driven Development (SDD) — Next.js, ReactFlow and Hexagonal Architecture",
+  "description": "Spec Rabbit — Spec-Driven Development tool. Turn ideas into production-ready code.",
   "main": "dist/index.js",
   "bin": {
-    "speckit-assistant": "./bin/bin/cli.js"
+    "spec-rabbit": "./bin/bin/cli.js"
   },
   "scripts": {
     "dev": "next dev",
+    "dev:tauri": "tauri dev",
     "build": "next build && tsc -p tsconfig.bin.json && tsc -p tsconfig.server.json",
+    "build:tauri": "tauri build",
     "start": "next start",
     "start:relay": "node dist/server/index.js",
     "test": "vitest run",
@@ -16,9 +18,12 @@
   },
   "files": [
     "bin",
+    "dist/server",
     ".next",
     "next.config.mjs",
-    "extensions"
+    "extensions",
+    "packages/protocol/dist",
+    "packages/agent/dist"
   ],
   "keywords": [
     "sdd",
@@ -46,6 +51,7 @@
     "@anthropic-ai/sdk": "^1.1.0",
     "@google/genai": "^2.30.0",
     "@modelcontextprotocol/sdk": "^1.32.1",
+    "@speckit/protocol": "workspace:*",
     "@tailwindcss/typography": "^0.5.20",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
@@ -69,10 +75,10 @@
     "remark-gfm": "^4.0.1",
     "smol-toml": "^1.6.1",
     "tailwind-merge": "^2.5.5",
-    "ws": "^8.18.0",
-    "@speckit/protocol": "workspace:*"
+    "ws": "^8.18.0"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
@@ -83,13 +89,13 @@
     "@types/react": "^19.0.1",
     "@types/react-dom": "^19.0.2",
     "@types/react-syntax-highlighter": "^15.5.13",
+    "@types/ws": "^8.5.13",
     "@vitest/coverage-v8": "^2.1.9",
     "autoprefixer": "^10.4.20",
     "jsdom": "^29.1.1",
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.16",
     "typescript": "^5.7.2",
-    "@types/ws": "^8.5.13",
     "vitest": "^2.1.8"
   }
 }

@@ -8,3 +8,7 @@ coverage
 eps-mock/node_modules
 .pnpm-store
 .claude
+packages/*/node_modules
+packages/*/dist
+dist
+src-tauri

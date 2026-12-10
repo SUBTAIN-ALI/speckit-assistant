@@ -21,32 +21,63 @@ function describeWorkspace(wsPath: string) {
   };
 }
 
+function isDirectory(p: string): boolean {
+  try { return fs.statSync(p).isDirectory(); } catch { return false; }
+}
+
+function listFolders(dir: string) {
+  const resolved = path.resolve(dir);
+  const entries = fs.readdirSync(resolved, { withFileTypes: true });
+  const folders = entries
+    .filter(e => !e.name.startsWith(".") && (e.isDirectory() || (e.isSymbolicLink() && isDirectory(path.join(resolved, e.name)))))
+    .map(e => e.name)
+    .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base", numeric: true }))
+    .slice(0, 1000)
+    .map(name => {
+      const p = path.join(resolved, name);
+      return { name, path: p, specKit: isDirectory(path.join(p, ".specify")) };
+    });
+  const parent = path.dirname(resolved);
+  const home = os.homedir();
+  const places = [
+    { name: "Home", path: home },
+    ...["Projects", "Developer", "Code", "Documents", "Desktop"]
+      .map(name => ({ name, path: path.join(home, name) }))
+      .filter(p => isDirectory(p.path)),
+  ];
+  return {
+    path: resolved,
+    parent: parent === resolved ? null : parent,
+    specKit: isDirectory(path.join(resolved, ".specify")),
+    folders,
+    places,
+  };
+}
+
 export async function handleWorkspace(
   workspacePath: string,
   method: string,
   body: unknown,
   query?: Record<string, string>,
+  requestPath?: string,
 ): Promise<HandlerResult> {
-  const subpath = query?.subpath || "";
-
-  if (subpath.startsWith("/browse")) {
-    const target = query?.path;
-    const dir = target || workspacePath;
+  // /api/workspace/browse — folder picker
+  if (requestPath?.includes("/browse")) {
+    const target = query?.path || os.homedir();
     try {
-      const entries = fs.readdirSync(dir, { withFileTypes: true });
-      const folders = entries
-        .filter((e) => e.isDirectory() && !e.name.startsWith("."))
-        .map((e) => ({
-          name: e.name,
-          path: path.join(dir, e.name),
-        }));
-      return {
-        status: 200,
-        body: { current: dir, folders },
-      };
+      return { status: 200, body: listFolders(target) };
     } catch (err: any) {
-      return { status: 500, body: { error: err.message } };
+      const denied = err?.code === "EACCES" || err?.code === "EPERM";
+      return {
+        status: denied ? 403 : 500,
+        body: { error: denied ? `Permission denied reading ${target}.` : err.message },
+      };
     }
+  }
+
+  // /api/workspace/init — placeholder
+  if (requestPath?.includes("/init")) {
+    return { status: 200, body: { placeholder: true, message: "Init not yet wired in agent" } };
   }
 
   if (method === "GET") {

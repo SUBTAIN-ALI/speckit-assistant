@@ -58,3 +58,7 @@ packages/*/dist/
 
 # Custom server build output
 dist/server/
+
+# Tauri build output
+src-tauri/target/
+src-tauri/resources/
