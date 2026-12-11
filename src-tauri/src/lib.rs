@@ -1,4 +1,5 @@
-use std::process::{Child, Command};
+use std::io::{BufRead, BufReader};
+use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::Manager;
@@ -39,15 +40,20 @@ fn find_node() -> Option<String> {
     None
 }
 
-fn start_server(resource_dir: &std::path::Path) -> Option<Child> {
+/// Spawn the Node server and read its stdout to discover the actual port.
+/// Returns the child process and the port it bound to.
+fn start_server(resource_dir: &std::path::Path) -> Option<(Child, u16)> {
     let node = find_node()?;
 
-    let standalone_server = resource_dir.join("resources").join("app").join("server.js");
+    // Production: the Tauri bundle contains a wrapper script that launches
+    // the Next.js standalone server with dynamic port allocation.
+    // Dev: use the custom server built from TypeScript.
+    let app_dir = resource_dir.join("resources").join("app");
+    let wrapper = app_dir.join("tauri-server-wrapper.js");
     let dev_server = std::env::current_dir().ok()?.join("dist").join("server").join("index.js");
 
-    let (server_path, work_dir) = if standalone_server.exists() {
-        let dir = standalone_server.parent()?.to_path_buf();
-        (standalone_server, dir)
+    let (server_path, work_dir) = if wrapper.exists() {
+        (wrapper, app_dir)
     } else if dev_server.exists() {
         let dir = std::env::current_dir().ok()?;
         (dev_server, dir)
@@ -58,27 +64,56 @@ fn start_server(resource_dir: &std::path::Path) -> Option<Child> {
 
     eprintln!("[Spec Rabbit] Starting: {} {:?}", node, server_path);
 
-    Command::new(&node)
+    let mut child = Command::new(&node)
         .arg(&server_path)
-        .env("PORT", "3000")
-        .env("HOSTNAME", "0.0.0.0")
+        .env("HOSTNAME", "127.0.0.1")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
         .current_dir(&work_dir)
         .spawn()
         .map_err(|e| eprintln!("[Spec Rabbit] Failed to start: {}", e))
-        .ok()
+        .ok()?;
+
+    let stdout = child.stdout.take()?;
+    let mut lines = BufReader::new(stdout).lines();
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+
+    while let Some(result) = lines.next() {
+        if std::time::Instant::now() > deadline {
+            eprintln!("[Spec Rabbit] Timed out waiting for __PORT__ from server");
+            let _ = child.kill();
+            return None;
+        }
+        let line = match result {
+            Ok(l) => l,
+            Err(_) => break,
+        };
+        eprintln!("[Spec Rabbit] server: {}", line);
+        if let Some(port_str) = line.strip_prefix("__PORT__:") {
+            if let Ok(port) = port_str.trim().parse::<u16>() {
+                eprintln!("[Spec Rabbit] Server ready on port {}", port);
+                // Drain remaining stdout in a background thread so the
+                // server's writes don't block when the pipe buffer fills.
+                std::thread::spawn(move || {
+                    for remaining in lines {
+                        if let Ok(l) = remaining {
+                            eprintln!("[Spec Rabbit] server: {}", l);
+                        }
+                    }
+                });
+                return Some((child, port));
+            }
+        }
+    }
+
+    eprintln!("[Spec Rabbit] Server exited without reporting a port");
+    let _ = child.kill();
+    None
 }
 
-fn wait_for_server(timeout: Duration) -> bool {
-    let start = std::time::Instant::now();
-    while start.elapsed() < timeout {
-        if std::net::TcpStream::connect("127.0.0.1:3000").is_ok() {
-            eprintln!("[Spec Rabbit] Server ready");
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(500));
-    }
-    eprintln!("[Spec Rabbit] Server timeout after {:?}", timeout);
-    false
+/// Check whether a dev server is already listening on the preferred port.
+fn detect_existing_server(port: u16) -> bool {
+    std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -94,15 +129,32 @@ pub fn run() {
                 )?;
             }
 
-            if std::net::TcpStream::connect("127.0.0.1:3000").is_ok() {
+            let port: u16;
+
+            if detect_existing_server(3000) {
                 eprintln!("[Spec Rabbit] Dev server already running on :3000");
+                port = 3000;
             } else {
                 let resource_dir = app.path().resource_dir().unwrap_or_default();
-                if let Some(child) = start_server(&resource_dir) {
-                    let state = app.state::<ServerProcess>();
-                    *state.0.lock().unwrap() = Some(child);
-                    wait_for_server(Duration::from_secs(30));
+                match start_server(&resource_dir) {
+                    Some((child, p)) => {
+                        let state = app.state::<ServerProcess>();
+                        *state.0.lock().unwrap() = Some(child);
+                        port = p;
+                    }
+                    None => {
+                        eprintln!("[Spec Rabbit] Could not start server");
+                        port = 3000; // fallback; window will show an error page
+                    }
                 }
+            }
+
+            let url = format!("http://127.0.0.1:{}", port);
+            eprintln!("[Spec Rabbit] Navigating window to {}", url);
+
+            if let Some(window) = app.get_webview_window("main") {
+                let target: tauri::Url = url.parse().expect("valid URL");
+                let _ = window.navigate(target);
             }
 
             #[cfg(debug_assertions)]

@@ -4,15 +4,15 @@
   "version": "0.4.0",
   "identifier": "com.speckit.rabbit",
   "build": {
-    "devUrl": "http://localhost:3000",
-    "beforeDevCommand": "",
+    "devUrl": "http://127.0.0.1:3000",
+    "beforeDevCommand": "pnpm dev",
     "beforeBuildCommand": "pnpm build && pnpm -C packages/protocol build && pnpm -C packages/agent build && node scripts/stage-tauri-resources.mjs"
   },
   "app": {
     "windows": [
       {
         "title": "Spec Rabbit",
-        "url": "http://localhost:3000",
+        "url": "about:blank",
         "width": 1400,
         "height": 900,
         "minWidth": 900,

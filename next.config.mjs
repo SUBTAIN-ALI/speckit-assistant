@@ -1,6 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  output: 'standalone',
   // node-pty is a native addon and must not be bundled by webpack; load it from
   // node_modules at runtime on the server instead. officeparser runs pdf.js in a
   // child process from its own files, so it is loaded from node_modules too.
