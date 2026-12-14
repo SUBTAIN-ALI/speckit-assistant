@@ -3,13 +3,14 @@
 import React, { useState } from 'react';
 import {
   Activity, Rocket, Radar, Wrench, Loader2, CheckCircle2, XCircle,
-  Layers, ShieldCheck, X, FileText, List, Share2, Maximize2, Minimize2,
+  Layers, ShieldCheck, X, FileText, List, Share2, Maximize2, Minimize2, Video, MonitorPlay, Globe,
 } from 'lucide-react';
 import { WorkflowState } from '../domain/models/types';
 import { ExecutionRecord, ExecutionKind, ExecutionStatus } from '../domain/models/executions';
 import { DevOpsAgent, DevOpsCategory } from '../domain/models/devopsAgents';
 import { fmtUSD, fmtTokens, fmtDuration, fmtClock } from '../lib/format';
 import ExecutionGraph from './ExecutionGraph';
+import { api } from '@/lib/apiClient';
 
 type ExecutionsViewProps = {
   state: WorkflowState;
@@ -40,6 +41,10 @@ const kindMeta: Record<ExecutionKind, { label: string; icon: React.ReactNode }> 
   phase: { label: 'Phase', icon: <Layers size={12} /> },
   persona: { label: 'Persona', icon: <ShieldCheck size={12} /> },
   devops: { label: 'DevOps', icon: <Rocket size={12} /> },
+  meeting: { label: 'Meeting', icon: <Video size={12} /> },
+  preview: { label: 'Preview', icon: <MonitorPlay size={12} /> },
+  fix: { label: 'Fix', icon: <Wrench size={12} /> },
+  'browser-test': { label: 'Browser Test', icon: <Globe size={12} /> },
 };
 
 const devopsIcon = (category: DevOpsCategory) => {
@@ -65,7 +70,7 @@ export const ExecutionsView: React.FC<ExecutionsViewProps> = ({
     setLog('');
     setLogLoading(true);
     try {
-      const res = await fetch(`/api/executions/log?id=${encodeURIComponent(id)}`);
+      const res = await api.fetch(`/api/executions/log?id=${encodeURIComponent(id)}`);
       const data = await res.json();
       setLog(data.log || '(no output captured)');
     } catch (e: any) {

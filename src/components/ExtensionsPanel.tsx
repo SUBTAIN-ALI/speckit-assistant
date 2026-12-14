@@ -45,7 +45,7 @@ export const ExtensionsPanel: React.FC<ExtensionsPanelProps> = ({ available, ins
   };
 
   return (
-    <div className="w-full h-full overflow-y-auto px-8 py-6">
+    <div className="w-full h-full overflow-y-auto px-4 md:px-8 py-6">
       <div className="mb-4">
         <h2 className="text-lg font-bold text-zinc-900 dark:text-white flex items-center gap-2">
           <Package size={18} /> Extensions

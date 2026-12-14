@@ -1,23 +1,21 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import dynamic from 'next/dynamic';
 
 const TerminalPanel = dynamic(() => import('@/components/TerminalPanel'), {
   ssr: false,
 });
 
+import { api } from '@/lib/apiClient';
 import {
-  WorkflowState,
   WorkflowPhase,
   AgentConfig,
   AgentType,
   PhaseStatus,
-  PersonaConfig,
-  PersonaId,
-  PhaseState
+  PhaseState,
+  isPhaseDone,
 } from '@/domain/models/types';
-import { DEFAULT_PERSONAS } from '@/domain/models/personas';
 import KanbanBoard from '@/components/KanbanBoard';
 import DagMap from '@/components/DagMap';
 import MarkdownEditor from '@/components/MarkdownEditor';
@@ -26,22 +24,24 @@ import { PersonaEditorModal } from '@/components/PersonaEditorModal';
 import { HumanReviewModal } from '@/components/HumanReviewModal';
 import AgentsPanel from '@/components/AgentsPanel';
 import McpPanel from '@/components/McpPanel';
-import ExtensionsPanel, { type ExtensionAction } from '@/components/ExtensionsPanel';
+import ExtensionsPanel from '@/components/ExtensionsPanel';
 import AboutModal, { APP_VERSION } from '@/components/AboutModal';
+import ExpertiseAssessmentModal from '@/components/ExpertiseAssessmentModal';
+import ChromeExtensionGuideModal from '@/components/ChromeExtensionGuideModal';
+import GitCommitModal from '@/components/GitCommitModal';
+import { BrowserTestStatus, BrowserTestResult } from '@/domain/models/browserTest';
 import ExecutionsView from '@/components/ExecutionsView';
-import { AgentsFile, DEFAULT_AGENTS, toAgentConfig, activeAgent } from '@/domain/models/agents';
-import { McpFile, DEFAULT_MCP } from '@/domain/models/mcp';
-import { SpecAgentsFile, DEFAULT_SPEC_AGENTS } from '@/domain/models/specAgents';
-import { DevOpsAgentsFile, DEFAULT_DEVOPS_AGENTS } from '@/domain/models/devopsAgents';
-import { ExecutionRecord } from '@/domain/models/executions';
-import { InstalledExtension, BundledExtension } from '@/domain/models/extensions';
+import RequirementsSection from '@/components/RequirementsSection';
+import WorkspaceSwitcher from '@/components/WorkspaceSwitcher';
+import PreviewPanel from '@/components/PreviewPanel';
+import ChatPanel from '@/chatbot/components/ChatPanel';
+import GettingStartedGuide from '@/components/GettingStartedGuide';
+import { activeAgent } from '@/domain/models/agents';
 import {
   Sun,
   Moon,
   Plus,
   Play,
-  RotateCcw,
-  Check,
   LayoutGrid,
   GitFork,
   X,
@@ -55,727 +55,210 @@ import {
   Bot,
   Plug,
   Package,
-  Activity
+  Activity,
+  ClipboardList,
+  MessageSquare,
+  Menu
 } from 'lucide-react';
 
-const PHASE_LABELS: Record<WorkflowPhase, string> = {
-  constitution: 'Constitution',
-  specification: 'Specification',
-  clarification: 'Clarification',
-  planning: 'Planning',
-  checklist: 'Checklist',
-  analyze: 'Analysis',
-  tasks: 'Tasks',
-  taskstoissues: 'Tasks to Issues',
-  implementation: 'Implementation',
-};
+import { useDarkMode } from './hooks/useDarkMode';
+import { useSidebar } from './hooks/useSidebar';
+import { useMediaQuery } from './hooks/useMediaQuery';
+import { useWorkflowState } from './hooks/useWorkflowState';
+import { usePhaseRunner } from './hooks/usePhaseRunner';
+import { useConfigStore } from './hooks/useConfigStore';
+import SessionGate from '@/components/SessionGate';
 
-export default function Dashboard() {
-  const [state, setState] = useState<WorkflowState | null>(null);
+export default function Page() {
+  return (
+    <SessionGate>
+      <Dashboard />
+    </SessionGate>
+  );
+}
+
+function Dashboard() {
   const agentConsoleRef = React.useRef<AgentConsoleHandle | null>(null);
-  const [selectedFile, setSelectedFile] = useState<{ path: string; content: string } | null>(null);
-  
+
   const [viewMode, setViewMode] = useState<'kanban' | 'dag' | 'executions'>('kanban');
-  const [section, setSection] = useState<'workflow' | 'agents' | 'mcp' | 'extensions'>('workflow');
-  const [theme, setTheme] = useState<'light' | 'dark'>('light');
-  const [agentConfig, setAgentConfig] = useState<AgentConfig>({
-    agentType: 'claude',
-    customCommand: '',
-    agentPath: '',
-  });
-  const [agentsFile, setAgentsFile] = useState<AgentsFile>(DEFAULT_AGENTS);
-  const [mcpFile, setMcpFile] = useState<McpFile>(DEFAULT_MCP);
-  const [specAgentsFile, setSpecAgentsFile] = useState<SpecAgentsFile>(DEFAULT_SPEC_AGENTS);
-  const [devopsAgentsFile, setDevopsAgentsFile] = useState<DevOpsAgentsFile>(DEFAULT_DEVOPS_AGENTS);
-  const [executions, setExecutions] = useState<ExecutionRecord[]>([]);
-  const [runningDevOps, setRunningDevOps] = useState<string | null>(null);
-  const [extState, setExtState] = useState<{ available: boolean; installed: InstalledExtension[]; bundled: BundledExtension[] }>({ available: false, installed: [], bundled: [] });
-  const [prompt, setPrompt] = useState<string>('');
-  const [personaConfigs, setPersonaConfigs] = useState<PersonaConfig[]>(DEFAULT_PERSONAS);
-  const [editingPersona, setEditingPersona] = useState<PersonaConfig | null>(null);
+  const [section, setSection] = useState<'workflow' | 'requirements' | 'agents' | 'mcp' | 'extensions'>('workflow');
+  const [activeTab, setActiveTab] = useState<'editor' | 'console' | 'terminal' | 'preview'>('editor');
+  const [chatOpen, setChatOpen] = useState(false);
+  const [showAbout, setShowAbout] = useState(false);
+  const [isEditorMaximized, setIsEditorMaximized] = useState(false);
   const [auditingFeature, setAuditingFeature] = useState<{ name: string; phaseState: PhaseState } | null>(null);
-  const [showAbout, setShowAbout] = useState<boolean>(false);
-  const [newFeatureName, setNewFeatureName] = useState<string>('');
-  const [running, setRunning] = useState<boolean>(false);
-  const [activeTab, setActiveTab] = useState<'editor' | 'console' | 'terminal'>('editor');
-  const [runningPhase, setRunningPhase] = useState<{ phase: WorkflowPhase; featureName: string | null } | null>(null);
-  const [isEditorMaximized, setIsEditorMaximized] = useState<boolean>(false);
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
+  const [browserTestFeature, setBrowserTestFeature] = useState<string | null>(null);
+  const [commitFeature, setCommitFeature] = useState<string | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const isMdOrAbove = useMediaQuery('(min-width: 768px)');
+  const [browserTestStatus, setBrowserTestStatus] = useState<BrowserTestStatus | null>(null);
+  const [browserTestResult, setBrowserTestResult] = useState<BrowserTestResult | null>(null);
 
-  const handleToggleSidebar = () => {
-    setIsSidebarCollapsed(prev => {
-      const nextVal = !prev;
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('isSidebarCollapsed', String(nextVal));
-      }
-      return nextVal;
-    });
-  };
+  // Draggable bottom-panel resize
+  const [bottomPanelPct, setBottomPanelPct] = useState(40);
+  const splitContainerRef = useRef<HTMLDivElement>(null);
+  const isDraggingRef = useRef(false);
 
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('isSidebarCollapsed');
-      if (saved === 'true') {
-        setIsSidebarCollapsed(true);
-      }
-    }
+  const handleResizeMouseDown = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    isDraggingRef.current = true;
+    document.body.style.cursor = 'row-resize';
+    document.body.style.userSelect = 'none';
   }, []);
 
-  // Ref to track current file for SSE listener
-  const selectedFileRef = React.useRef(selectedFile);
+  const handleResizeTouchStart = useCallback((e: React.TouchEvent) => {
+    e.preventDefault();
+    isDraggingRef.current = true;
+    document.body.style.userSelect = 'none';
+  }, []);
+
   useEffect(() => {
-    selectedFileRef.current = selectedFile;
-  }, [selectedFile]);
-
-  // Initialize
-  useEffect(() => {
-    fetchState();
-    fetchPersonas();
-    fetchAgents();
-    fetchMcp();
-    fetchSpecAgents();
-    fetchDevOpsAgents();
-    fetchExecutions();
-    fetchExtensions();
-
-    // Default to light mode
-    const root = window.document.documentElement;
-    root.classList.remove('dark');
-
-    // Live file observer
-    const eventSource = new EventSource('/api/state/watch');
-    eventSource.addEventListener('update', (event) => {
-      const payload = JSON.parse(event.data);
-      const newState = payload.state || payload;
-      const changedFile = payload.changedFile || null;
-
-      setState(newState);
-
-      // The executions feed is watched too; refresh it whenever the workspace changes.
-      if (!changedFile || changedFile.includes('executions.jsonl') || changedFile.includes('workflow-state.json')) {
-        fetchExecutions();
-      }
-
-      if (selectedFileRef.current && changedFile) {
-        const currentPath = selectedFileRef.current.path.replace(/\\/g, '/');
-        const normChangedFile = changedFile.replace(/\\/g, '/');
-        if (currentPath === normChangedFile) {
-          handleLoadFile(selectedFileRef.current.path);
-        }
-      }
-    });
-
+    const onMouseMove = (e: MouseEvent) => {
+      if (!isDraggingRef.current || !splitContainerRef.current) return;
+      const rect = splitContainerRef.current.getBoundingClientRect();
+      const offsetFromBottom = rect.bottom - e.clientY;
+      const pct = (offsetFromBottom / rect.height) * 100;
+      setBottomPanelPct(Math.min(85, Math.max(15, pct)));
+    };
+    const onMouseUp = () => {
+      if (!isDraggingRef.current) return;
+      isDraggingRef.current = false;
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      if (!isDraggingRef.current || !splitContainerRef.current) return;
+      e.preventDefault();
+      const rect = splitContainerRef.current.getBoundingClientRect();
+      const offsetFromBottom = rect.bottom - e.touches[0].clientY;
+      const pct = (offsetFromBottom / rect.height) * 100;
+      setBottomPanelPct(Math.min(85, Math.max(15, pct)));
+    };
+    const onTouchEnd = () => {
+      if (!isDraggingRef.current) return;
+      isDraggingRef.current = false;
+      document.body.style.userSelect = '';
+    };
+    document.addEventListener('mousemove', onMouseMove);
+    document.addEventListener('mouseup', onMouseUp);
+    document.addEventListener('touchmove', onTouchMove, { passive: false });
+    document.addEventListener('touchend', onTouchEnd);
     return () => {
-      eventSource.close();
+      document.removeEventListener('mousemove', onMouseMove);
+      document.removeEventListener('mouseup', onMouseUp);
+      document.removeEventListener('touchmove', onTouchMove);
+      document.removeEventListener('touchend', onTouchEnd);
     };
   }, []);
 
-  const fetchState = async () => {
-    try {
-      const res = await fetch('/api/state');
-      const data = await res.json();
-      setState(data);
-    } catch (err) {
-      console.error('Failed to fetch state:', err);
-    }
-  };
+  const { theme, handleToggleTheme } = useDarkMode();
+  const { isSidebarCollapsed, handleToggleSidebar } = useSidebar();
 
-  const fetchPersonas = async () => {
-    try {
-      const res = await fetch('/api/personas');
-      if (res.ok) {
-        const data = await res.json();
-        setPersonaConfigs(data);
-      }
-    } catch (err) {
-      console.error('Failed to fetch personas:', err);
-    }
-  };
+  const configStore = useConfigStore({ agentConsoleRef });
 
-  const fetchAgents = async () => {
-    try {
-      const res = await fetch('/api/agents');
-      if (res.ok) setAgentsFile(await res.json());
-    } catch (err) {
-      console.error('Failed to fetch agents:', err);
-    }
-  };
+  const workflow = useWorkflowState(configStore.fetchExecutions);
 
-  const fetchMcp = async () => {
-    try {
-      const res = await fetch('/api/mcp');
-      if (res.ok) setMcpFile(await res.json());
-    } catch (err) {
-      console.error('Failed to fetch MCP servers:', err);
-    }
-  };
+  // Onboarding: show the Getting Started guide for empty projects.
+  const [guideDismissed, setGuideDismissed] = useState(false);
+  const [workspaceSpecKit, setWorkspaceSpecKit] = useState<boolean | null>(null);
 
-  // Keep the runner's AgentConfig in sync with the active agent profile.
   useEffect(() => {
-    const a = activeAgent(agentsFile);
-    if (a) setAgentConfig(toAgentConfig(a));
-  }, [agentsFile]);
+    api.fetch('/api/workspace')
+      .then(r => r.json())
+      .then(data => {
+        if (data.current) setWorkspaceSpecKit(data.current.specKit);
+      })
+      .catch(() => {});
+  }, []);
 
-  const handleSaveAgents = async (file: AgentsFile) => {
-    setAgentsFile(file);
+  const hasFeatures = (workflow.state?.features.length ?? 0) > 0;
+  const hasAgent = configStore.agentsFile.agents.some(a => a.enabled !== false);
+  const showGettingStarted = !guideDismissed && !hasFeatures && workflow.state !== null && workspaceSpecKit !== null;
+
+  const handleSetUpSpecKit = async () => {
+    const res = await api.fetch('/api/workspace/init', { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || 'Setup failed.');
+    }
+    setWorkspaceSpecKit(true);
+    const st = await api.fetch('/api/state').then(r => r.json()).catch(() => null);
+    if (st && !st.error) workflow.setState(st);
+  };
+
+  // Deep link: navigate to section from URL params (e.g. ?section=requirements).
+  useEffect(() => {
+    if (workflow.deepLinkSection === 'requirements') setSection('requirements');
+  }, [workflow.deepLinkSection]);
+
+  const phaseRunner = usePhaseRunner({
+    agentConsoleRef,
+    state: workflow.state,
+    agentConfig: configStore.agentConfig,
+    personaConfigs: configStore.personaConfigs,
+    handleLoadFile: workflow.handleLoadFile,
+    handleSelectFeature: workflow.handleSelectFeature,
+    setState: workflow.setState,
+    fetchState: workflow.fetchState,
+  });
+
+  // Wire activeTab to 'console' when a phase starts running.
+  const prevRunning = useRef(phaseRunner.running);
+  useEffect(() => {
+    if (phaseRunner.running && !prevRunning.current) {
+      setActiveTab('console');
+    }
+    prevRunning.current = phaseRunner.running;
+  }, [phaseRunner.running]);
+
+  const handleBrowserTest = async (serverUrl: string) => {
+    if (!browserTestFeature) return;
+    setBrowserTestStatus('checking-chrome');
+    setBrowserTestResult(null);
     try {
-      await fetch('/api/agents', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(file),
-      });
-    } catch (err) {
-      console.error('Failed to save agents:', err);
-    }
-  };
-
-  const handleSaveMcp = async (file: McpFile) => {
-    setMcpFile(file);
-    try {
-      await fetch('/api/mcp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(file),
-      });
-    } catch (err) {
-      console.error('Failed to save MCP servers:', err);
-    }
-  };
-
-  const handleApplyMcp = async (agentId: string) => {
-    const res = await fetch('/api/mcp/apply', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ agentId }),
-    });
-    return res.json();
-  };
-
-  const fetchSpecAgents = async () => {
-    try {
-      const res = await fetch('/api/spec-agents');
-      if (res.ok) setSpecAgentsFile(await res.json());
-    } catch (err) {
-      console.error('Failed to fetch spec agents:', err);
-    }
-  };
-
-  const handleSaveSpecAgents = async (file: SpecAgentsFile) => {
-    setSpecAgentsFile(file);
-    try {
-      await fetch('/api/spec-agents', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(file),
-      });
-    } catch (err) {
-      console.error('Failed to save spec agents:', err);
-    }
-  };
-
-  const handleApplySpecAgents = async () => {
-    const res = await fetch('/api/spec-agents/apply', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(specAgentsFile),
-    });
-    return res.json();
-  };
-
-  const fetchDevOpsAgents = async () => {
-    try {
-      const res = await fetch('/api/devops-agents');
-      if (res.ok) setDevopsAgentsFile(await res.json());
-    } catch (err) {
-      console.error('Failed to fetch devops agents:', err);
-    }
-  };
-
-  const handleSaveDevOpsAgents = async (file: DevOpsAgentsFile) => {
-    setDevopsAgentsFile(file);
-    try {
-      await fetch('/api/devops-agents', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(file),
-      });
-    } catch (err) {
-      console.error('Failed to save devops agents:', err);
-    }
-  };
-
-  const fetchExecutions = async () => {
-    try {
-      const res = await fetch('/api/executions');
-      if (res.ok) setExecutions((await res.json()).executions || []);
-    } catch (err) {
-      console.error('Failed to fetch executions:', err);
-    }
-  };
-
-  const handleRunDevOps = async (agentId: string) => {
-    const agent = devopsAgentsFile.agents.find(a => a.id === agentId);
-    agentConsoleRef.current?.clear();
-    agentConsoleRef.current?.write(`\x1b[36m=== DevOps: ${agent?.label || agentId} ===\x1b[0m\r\n`);
-    setRunningDevOps(agentId);
-    setActiveTab('console');
-    try {
-      const response = await fetch('/api/devops/run', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ agentId, featureName: state?.activeFeatureName || null, agentConfig }),
-      });
-      // Non-SSE error responses (e.g. extension not installed) come back as JSON.
-      if (!response.ok || !response.body) {
-        const err = await response.json().catch(() => ({ error: 'Run failed' }));
-        agentConsoleRef.current?.write(`\r\n\x1b[31mError: ${err.error}\x1b[0m\r\n`);
-        return;
-      }
-      await consumeDevOpsStream(response);
-    } catch (err: any) {
-      agentConsoleRef.current?.write(`\r\n\x1b[31mExecution failed: ${err.message}\x1b[0m\r\n`);
-    } finally {
-      setRunningDevOps(null);
-      fetchExecutions();
-    }
-  };
-
-  const consumeDevOpsStream = async (response: Response) => {
-    const reader = response.body!.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value);
-      const lines = buffer.split('\n\n');
-      buffer = lines.pop() || '';
-      for (const line of lines) {
-        const dataLine = line.split('\n').find(l => l.startsWith('data: '));
-        if (!dataLine) continue;
-        const data = JSON.parse(dataLine.substring(6));
-        if (line.startsWith('event: log')) {
-          agentConsoleRef.current?.write(data.text);
-        } else if (line.startsWith('event: done')) {
-          agentConsoleRef.current?.write(`\r\n\x1b[32mDevOps run finished (exit ${data.exitCode}).\x1b[0m\r\n`);
-        } else if (line.startsWith('event: error')) {
-          agentConsoleRef.current?.write(`\r\n\x1b[31mError: ${data.message}\x1b[0m\r\n`);
-        }
-      }
-    }
-    fetchExecutions();
-  };
-
-  const fetchExtensions = async () => {
-    try {
-      const res = await fetch('/api/extensions');
-      if (res.ok) setExtState(await res.json());
-    } catch (err) {
-      console.error('Failed to fetch extensions:', err);
-    }
-  };
-
-  const handleExtensionAction = async (a: ExtensionAction) => {
-    const res = await fetch('/api/extensions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(a),
-    });
-    const data = await res.json();
-    setExtState(prev => ({
-      ...prev,
-      ...(Array.isArray(data.installed) ? { installed: data.installed } : {}),
-      ...(typeof data.available === 'boolean' ? { available: data.available } : {}),
-    }));
-    // The CLI just became available — refresh installed extensions too.
-    if (a.action === 'install-cli' && data.available) fetchExtensions();
-    return data;
-  };
-
-  const handleSavePersonasList = async (next: PersonaConfig[]) => {
-    setPersonaConfigs(next);
-    try {
-      await fetch('/api/personas', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(next),
-      });
-    } catch (err) {
-      console.error('Failed to save personas:', err);
-    }
-  };
-
-  const handleSavePersona = async (updated: PersonaConfig) => {
-    const next = personaConfigs.map(p => p.id === updated.id ? updated : p);
-    setPersonaConfigs(next);
-    setEditingPersona(null);
-
-    try {
-      await fetch('/api/personas', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(next)
-      });
-    } catch (err) {
-      console.error('Failed to save persona config:', err);
-    }
-  };
-
-  const handleToggleTheme = () => {
-    const root = window.document.documentElement;
-    if (theme === 'light') {
-      root.classList.add('dark');
-      setTheme('dark');
-    } else {
-      root.classList.remove('dark');
-      setTheme('light');
-    }
-  };
-
-  const handleSelectFeature = async (name: string) => {
-    try {
-      const res = await fetch('/api/state', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ activeFeatureName: name }),
-      });
-      const data = await res.json();
-      setState(data);
-
-      // Auto load the spec.md of the selected feature if it exists
-      const feature = data.features.find((f: any) => f.name === name);
-      const specPhase = feature?.phases.find((p: any) => p.phase === 'specification');
-      if (specPhase?.filePath) {
-        handleLoadFile(specPhase.filePath);
-      } else {
-        setSelectedFile(null);
-      }
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  const handleCreateFeature = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newFeatureName.trim()) return;
-    try {
-      const res = await fetch('/api/feature', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: newFeatureName.trim() }),
-      });
-      const data = await res.json();
-      setState(data);
-      setNewFeatureName('');
-      
-      // Select the newly created feature's spec phase
-      const specPath = `specs/${newFeatureName.trim()}/spec.md`;
-      setSelectedFile({ path: specPath, content: '' });
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  const handleDeleteFeature = async (name: string) => {
-    if (!confirm(`Are you sure you want to delete feature "${name}"?`)) return;
-    try {
-      const res = await fetch('/api/feature', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name }),
-      });
-      const data = await res.json();
-      setState(data);
-      if (state?.activeFeatureName === name) {
-        setSelectedFile(null);
-      }
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  const handleLoadFile = async (path: string) => {
-    try {
-      const res = await fetch(`/api/file?path=${encodeURIComponent(path)}`);
-      const data = await res.json();
-      setSelectedFile(data);
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  const handleSaveFile = async (content: string) => {
-    if (!selectedFile) return;
-    try {
-      const res = await fetch('/api/file', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path: selectedFile.path, content }),
-      });
-      const data = await res.json();
-      setSelectedFile({ path: selectedFile.path, content });
-      if (data.state) {
-        setState(data.state);
-      }
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  const handleToggleTask = async (lineIndex: number, checked: boolean) => {
-    if (!state?.activeFeatureName) return;
-    try {
-      const res = await fetch('/api/task', {
+      const res = await api.fetch('/api/browser-test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          featureName: state.activeFeatureName,
-          lineIndex,
-          checked
+          featureName: browserTestFeature,
+          agentConfig: configStore.agentConfig,
+          config: { serverUrl },
         }),
       });
-      const data = await res.json();
-      setState(data);
-      
-      // Reload the tasks file content to show updated preview
-      const activeFeature = data.features.find((f: any) => f.name === data.activeFeatureName);
-      const tasksPhase = activeFeature?.phases.find((p: any) => p.phase === 'tasks');
-      if (tasksPhase?.filePath && selectedFile?.path === tasksPhase.filePath) {
-        handleLoadFile(tasksPhase.filePath);
-      }
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  // Consumes the SSE stream from a phase 'run' / 'run-gate' request, piping log
-  // chunks to the xterm console and applying the final state.
-  const consumePhaseStream = async (
-    response: Response,
-    phase: WorkflowPhase,
-    featureName: string | null
-  ) => {
-    const reader = response.body?.getReader();
-    if (!reader) {
-      setRunning(false);
-      setRunningPhase(null);
-      return;
-    }
-
-    const decoder = new TextDecoder();
-    let buffer = '';
-
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-
-      buffer += decoder.decode(value);
-      const lines = buffer.split('\n\n');
-      buffer = lines.pop() || '';
-
-      for (const line of lines) {
-        if (line.startsWith('event: log')) {
-          const dataLine = line.split('\n').find(l => l.startsWith('data: '));
-          if (dataLine) {
-            const data = JSON.parse(dataLine.substring(6));
-            agentConsoleRef.current?.write(data.text);
+      const reader = res.body?.getReader();
+      if (!reader) return;
+      const decoder = new TextDecoder();
+      let buffer = '';
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value);
+        const messages = buffer.split('\n\n');
+        buffer = messages.pop() || '';
+        for (const msg of messages) {
+          const dataLine = msg.split('\n').find(l => l.startsWith('data: '));
+          if (!dataLine) continue;
+          const parsed = JSON.parse(dataLine.substring(6));
+          if (msg.startsWith('event: status')) {
+            setBrowserTestStatus(parsed.status);
+          } else if (msg.startsWith('event: done')) {
+            setBrowserTestResult(parsed);
+            setBrowserTestStatus(parsed.status);
+          } else if (msg.startsWith('event: error')) {
+            setBrowserTestResult({ featureName: browserTestFeature, status: 'failed', startedAt: Date.now(), serverUrl, criteria: [], summary: parsed.message });
+            setBrowserTestStatus('failed');
           }
-        } else if (line.startsWith('event: done')) {
-          const dataLine = line.split('\n').find(l => l.startsWith('data: '));
-          if (dataLine) {
-            const data = JSON.parse(dataLine.substring(6));
-            setState(data.state);
-            const targetFeature = featureName || data.state.activeFeatureName;
-            const feat = data.state.features.find((f: any) => f.name === targetFeature);
-            const activePhase = feat?.phases.find((p: any) => p.phase === phase);
-            if (activePhase?.filePath) {
-              handleLoadFile(activePhase.filePath);
-            }
-          }
-          setRunning(false);
-          setRunningPhase(null);
-          setPrompt('');
-        } else if (line.startsWith('event: error')) {
-          const dataLine = line.split('\n').find(l => l.startsWith('data: '));
-          if (dataLine) {
-            const data = JSON.parse(dataLine.substring(6));
-            agentConsoleRef.current?.write(`\r\n\x1b[31mError: ${data.message}\x1b[0m\r\n`);
-          }
-          setRunning(false);
-          setRunningPhase(null);
         }
       }
-    }
-
-    fetchState();
-  };
-
-  const handleRunPhase = async (phase: WorkflowPhase, featureName: string | null) => {
-    agentConsoleRef.current?.clear();
-    setRunning(true);
-    setActiveTab('console');
-    setRunningPhase({ phase, featureName: featureName || state?.activeFeatureName || null });
-
-    try {
-      const response = await fetch('/api/phase', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'run',
-          phase,
-          featureName: featureName || state?.activeFeatureName,
-          agentConfig,
-          prompt,
-          // The implementation phase runs the persona review gate after the
-          // /speckit.implement step. Other phases ignore this field.
-          ...(phase === 'implementation' ? { personas: personaConfigs } : {})
-        })
-      });
-      await consumePhaseStream(response, phase, featureName);
-    } catch (err: any) {
-      agentConsoleRef.current?.write(`\r\n\x1b[31mExecution failed: ${err.message}\x1b[0m\r\n`);
-      setRunning(false);
-      setRunningPhase(null);
-    }
-  };
-
-  // Re-runs only the implementation review gate (personas), without re-running
-  // /speckit.implement.
-  const handleRerunGate = async (featureName: string | null) => {
-    const feature = featureName || state?.activeFeatureName || null;
-    agentConsoleRef.current?.clear();
-    setRunning(true);
-    setActiveTab('console');
-    setRunningPhase({ phase: 'implementation', featureName: feature });
-
-    try {
-      const response = await fetch('/api/phase', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'run-gate',
-          phase: 'implementation',
-          featureName: feature,
-          agentConfig,
-          personas: personaConfigs
-        })
-      });
-      await consumePhaseStream(response, 'implementation', feature);
-    } catch (err: any) {
-      agentConsoleRef.current?.write(`\r\n\x1b[31mExecution failed: ${err.message}\x1b[0m\r\n`);
-      setRunning(false);
-      setRunningPhase(null);
-    }
-  };
-
-  // The persona currently executing (if any), so terminal input/resize is routed
-  // to its PTY rather than the implement step's.
-  const activePersonaId = (): PersonaId | undefined => {
-    if (runningPhase?.phase !== 'implementation') return undefined;
-    const feat = state?.features.find(f => f.name === runningPhase.featureName);
-    const impl = feat?.phases.find(p => p.phase === 'implementation');
-    return impl?.personas?.find(p => p.status === 'running')?.id;
-  };
-
-  // Forward raw terminal keystrokes to the running agent's PTY so interactive
-  // prompts (e.g. the clarify Q&A picker) can be navigated with arrow keys.
-  const handleAgentInput = (data: string) => {
-    if (!runningPhase) return;
-    fetch('/api/phase', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'input',
-        phase: runningPhase.phase,
-        featureName: runningPhase.featureName,
-        text: data,
-        personaId: activePersonaId()
-      })
-    }).catch((err) => console.error('Failed to send input:', err));
-  };
-
-  // Keep the backend PTY sized to the visible terminal so wrapping and
-  // full-screen prompts render correctly.
-  const handleAgentResize = (cols: number, rows: number) => {
-    if (!runningPhase) return;
-    fetch('/api/phase', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'resize',
-        phase: runningPhase.phase,
-        featureName: runningPhase.featureName,
-        cols,
-        rows,
-        personaId: activePersonaId()
-      })
-    }).catch(() => {});
-  };
-
-  const handleStopPhase = async (phase: WorkflowPhase, featureName: string | null) => {
-    try {
-      const targetFeature = featureName || state?.activeFeatureName || null;
-      const personaId = activePersonaId();
-      await fetch('/api/phase', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'stop',
-          phase,
-          featureName: targetFeature,
-          personaId
-        })
-      });
-      setRunning(false);
-      setRunningPhase(null);
-      fetchState();
     } catch (err) {
-      console.error('Failed to stop phase:', err);
-    }
-  };
-
-  const handleApprovePhase = async (phase: WorkflowPhase, featureName: string | null) => {
-    try {
-      const res = await fetch('/api/phase', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'approve',
-          phase,
-          featureName: featureName || state?.activeFeatureName
-        })
-      });
-      const data = await res.json();
-      setState(data);
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  const handleDiscardPhase = async (phase: WorkflowPhase, featureName: string | null) => {
-    try {
-      const res = await fetch('/api/phase', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'discard',
-          phase,
-          featureName: featureName || state?.activeFeatureName
-        })
-      });
-      const data = await res.json();
-      setState(data);
-      if (selectedFile?.path && selectedFile.path.includes(phase)) {
-        setSelectedFile(null);
-      }
-    } catch (err) {
-      console.error(err);
+      console.error('Browser test failed:', err);
+      setBrowserTestStatus('failed');
     }
   };
 
   const handleCardDrop = async (featureName: string, targetColKey: string) => {
-    if (!state) return;
-    const feature = state.features.find(f => f.name === featureName);
+    if (!workflow.state) return;
+    const feature = workflow.state.features.find(f => f.name === featureName);
     if (!feature) return;
 
     const phasesOrder: WorkflowPhase[] = [
@@ -783,15 +266,15 @@ export default function Dashboard() {
       'clarification',
       'planning',
       'checklist',
-      'analyze',
       'tasks',
+      'analyze',
       'taskstoissues',
       'implementation'
     ];
 
     const getActivePhase = (): WorkflowPhase | 'completed' => {
       for (const p of feature.phases) {
-        if (p.status !== 'approved') return p.phase;
+        if (!isPhaseDone(p.status)) return p.phase;
       }
       return 'completed';
     };
@@ -802,15 +285,14 @@ export default function Dashboard() {
     const currentIndex = currentPhase === 'completed' ? phasesOrder.length : phasesOrder.indexOf(currentPhase);
     const targetIndex = targetColKey === 'completed' ? phasesOrder.length : phasesOrder.indexOf(targetColKey as WorkflowPhase);
 
-    if (state.activeFeatureName !== featureName) {
-      await handleSelectFeature(featureName);
+    if (workflow.state.activeFeatureName !== featureName) {
+      await workflow.handleSelectFeature(featureName);
     }
 
     if (targetIndex > currentIndex) {
-      // Progressing FORWARD
       for (let i = currentIndex; i < targetIndex; i++) {
         const phaseToApprove = phasesOrder[i];
-        const res = await fetch('/api/phase', {
+        const res = await api.fetch('/api/phase', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -820,17 +302,16 @@ export default function Dashboard() {
           })
         });
         const updatedState = await res.json();
-        setState(updatedState);
+        workflow.setState(updatedState);
       }
 
       if (targetColKey !== 'completed') {
         const targetPhase = targetColKey as WorkflowPhase;
-        handleRunPhase(targetPhase, featureName);
+        phaseRunner.handleRunPhase(targetPhase, featureName);
       }
     } else {
-      // Progressing BACKWARD
       const targetPhase = targetColKey as WorkflowPhase;
-      const res = await fetch('/api/phase', {
+      const res = await api.fetch('/api/phase', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -840,43 +321,31 @@ export default function Dashboard() {
         })
       });
       const updatedState = await res.json();
-      setState(updatedState);
+      workflow.setState(updatedState);
 
-      if (selectedFile?.path && selectedFile.path.includes(targetPhase)) {
-        setSelectedFile(null);
+      if (workflow.selectedFile?.path && workflow.selectedFile.path.includes(targetPhase)) {
+        workflow.setSelectedFile(null);
       }
     }
   };
 
-  // Helper: Find current active phase for Prompt input box
-  const getActivePhaseForExecution = (): { phase: WorkflowPhase; label: string } => {
-    if (!state) return { phase: 'constitution', label: 'Constitution' };
-    if (state.constitutionPhase.status !== 'approved') {
-      return { phase: 'constitution', label: 'Constitution' };
-    }
-    const feat = state.features.find(f => f.name === state.activeFeatureName);
-    if (!feat) return { phase: 'specification', label: 'Specification' };
-    
-    for (const p of feat.phases) {
-      if (p.status !== 'approved') {
-        return { phase: p.phase, label: PHASE_LABELS[p.phase] };
-      }
-    }
-    return { phase: 'specification', label: 'Specification' };
+  const handleRunDevOpsWithTab = async (agentId: string) => {
+    setActiveTab('console');
+    await configStore.handleRunDevOps(agentId, workflow.state?.activeFeatureName || null);
   };
 
-  const activeExec = getActivePhaseForExecution();
+  const activeExec = phaseRunner.getActivePhaseForExecution();
 
   return (
-    <div className="flex flex-col h-screen bg-white dark:bg-black text-zinc-900 dark:text-zinc-50 overflow-hidden font-sans">
-      
+    <div className="flex flex-col h-dvh bg-white dark:bg-black text-zinc-900 dark:text-zinc-50 overflow-hidden font-sans">
+
       {/* Top Header Navigation */}
-      <header className="flex justify-between items-center px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-black z-10 shrink-0">
+      <header className="flex justify-between items-center px-3 md:px-6 py-3 md:py-4 border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-black z-10 shrink-0">
         <div className="flex items-center gap-3">
           <span className="text-xl">🌱</span>
           <div>
             <div className="flex items-center gap-1.5">
-              <h1 className="text-sm font-bold tracking-tight">Spec Kit Assistant</h1>
+              <h1 className="text-sm font-bold tracking-tight">Spec Rabbit</h1>
               <button
                 onClick={() => setShowAbout(true)}
                 className="text-[9px] font-mono text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 border border-zinc-200 dark:border-zinc-800 rounded px-1 py-0.5 leading-none transition"
@@ -885,16 +354,26 @@ export default function Dashboard() {
                 v{APP_VERSION}
               </button>
             </div>
-            <p className="text-[10px] text-zinc-400 font-mono">WORKSPACE: {state ? 'ACTIVE' : 'CONNECTING...'}</p>
+            <WorkspaceSwitcher busy={phaseRunner.running || configStore.runningDevOps !== null} />
           </div>
         </div>
 
-        {/* Top Control Bar */}
-        <div className="flex items-center gap-3">
+        {/* Mobile hamburger */}
+        <button
+          onClick={() => setMobileMenuOpen(v => !v)}
+          className="md:hidden p-2 border border-zinc-200 dark:border-zinc-800 rounded-lg text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 transition hover:bg-zinc-100 dark:hover:bg-zinc-900"
+          title="Menu"
+        >
+          {mobileMenuOpen ? <X size={16} /> : <Menu size={16} />}
+        </button>
+
+        {/* Top Control Bar — hidden on mobile, shown via hamburger */}
+        <div className="hidden md:flex items-center gap-2 lg:gap-3">
           {/* Section Selector */}
           <div className="flex items-center bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg p-0.5">
             {([
               { id: 'workflow', label: 'Workflow', icon: <LayoutGrid size={13} /> },
+              { id: 'requirements', label: 'Requirements', icon: <ClipboardList size={13} /> },
               { id: 'agents', label: 'Agents', icon: <Bot size={13} /> },
               { id: 'mcp', label: 'MCP Tools', icon: <Plug size={13} /> },
               { id: 'extensions', label: 'Extensions', icon: <Package size={13} /> },
@@ -905,7 +384,7 @@ export default function Dashboard() {
                 className={`px-2.5 py-1.5 rounded-md transition text-xs flex items-center gap-1.5 font-semibold ${section === s.id ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-50 shadow-sm' : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'}`}
               >
                 {s.icon}
-                <span>{s.label}</span>
+                <span className="hidden lg:inline">{s.label}</span>
               </button>
             ))}
           </div>
@@ -919,29 +398,29 @@ export default function Dashboard() {
                   className={`p-1.5 rounded-md transition text-xs flex items-center gap-1.5 ${viewMode === 'kanban' ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-50 shadow-sm' : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'}`}
                 >
                   <LayoutGrid size={13} />
-                  <span>Kanban</span>
+                  <span className="hidden lg:inline">Kanban</span>
                 </button>
                 <button
                   onClick={() => setViewMode('dag')}
                   className={`p-1.5 rounded-md transition text-xs flex items-center gap-1.5 ${viewMode === 'dag' ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-50 shadow-sm' : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'}`}
                 >
                   <GitFork size={13} />
-                  <span>DAG Map</span>
+                  <span className="hidden lg:inline">DAG Map</span>
                 </button>
                 <button
                   onClick={() => setViewMode('executions')}
                   className={`p-1.5 rounded-md transition text-xs flex items-center gap-1.5 ${viewMode === 'executions' ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-50 shadow-sm' : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'}`}
                 >
                   <Activity size={13} />
-                  <span>Executions</span>
+                  <span className="hidden lg:inline">Executions</span>
                 </button>
               </div>
 
               {/* Review Portal / Audit Trigger */}
               <button
                 onClick={() => {
-                  const activeFeatureName = state?.activeFeatureName;
-                  const activeFeature = state?.features.find(f => f.name === activeFeatureName);
+                  const activeFeatureName = workflow.state?.activeFeatureName;
+                  const activeFeature = workflow.state?.features.find(f => f.name === activeFeatureName);
                   const implPhase = activeFeature?.phases.find(p => p.phase === 'implementation') || {
                     phase: 'implementation',
                     status: 'idle',
@@ -962,6 +441,25 @@ export default function Dashboard() {
             </>
           )}
 
+          {/* Expertise Profile Badge */}
+          <button
+            onClick={() => workflow.setShowExpertiseAssessment(true)}
+            className="flex items-center gap-1.5 px-2 py-1.5 border border-zinc-200 dark:border-zinc-800 rounded-lg text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 transition hover:bg-zinc-100 dark:hover:bg-zinc-900 text-[11px]"
+            title="Change expertise profile"
+          >
+            <span className={`w-2 h-2 rounded-full ${
+              !workflow.state?.expertiseProfile || workflow.state.expertiseProfile.mode === 'power-user' ? 'bg-green-500' :
+              workflow.state.expertiseProfile.mode === 'domain-transfer' ? 'bg-blue-500' :
+              workflow.state.expertiseProfile.mode === 'tech-shield' ? 'bg-amber-500' : 'bg-purple-500'
+            }`} />
+            <span className="hidden sm:inline font-medium">
+              {!workflow.state?.expertiseProfile ? 'Set Profile' :
+                workflow.state.expertiseProfile.mode === 'power-user' ? 'Power User' :
+                workflow.state.expertiseProfile.mode === 'domain-transfer' ? 'Domain Transfer' :
+                workflow.state.expertiseProfile.mode === 'tech-shield' ? 'Business-Friendly' : 'Full Guidance'}
+            </span>
+          </button>
+
           {/* Theme Switcher */}
           <button
             onClick={handleToggleTheme}
@@ -970,45 +468,146 @@ export default function Dashboard() {
             {theme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
           </button>
         </div>
+
+        {/* Theme toggle always visible on mobile */}
+        <button
+          onClick={handleToggleTheme}
+          className="md:hidden p-2 border border-zinc-200 dark:border-zinc-800 rounded-lg text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 transition hover:bg-zinc-100 dark:hover:bg-zinc-900"
+        >
+          {theme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
+        </button>
       </header>
+
+      {/* Mobile dropdown menu */}
+      {mobileMenuOpen && !isMdOrAbove && (
+        <div className="md:hidden border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-black px-3 py-3 space-y-3 z-20 shrink-0">
+          {/* Section selector — vertical list */}
+          <div className="flex flex-wrap gap-1.5">
+            {([
+              { id: 'workflow', label: 'Workflow', icon: <LayoutGrid size={13} /> },
+              { id: 'requirements', label: 'Requirements', icon: <ClipboardList size={13} /> },
+              { id: 'agents', label: 'Agents', icon: <Bot size={13} /> },
+              { id: 'mcp', label: 'MCP Tools', icon: <Plug size={13} /> },
+              { id: 'extensions', label: 'Extensions', icon: <Package size={13} /> },
+            ] as const).map(s => (
+              <button
+                key={s.id}
+                onClick={() => { setSection(s.id); setMobileMenuOpen(false); }}
+                className={`px-3 py-2 rounded-lg transition text-xs flex items-center gap-1.5 font-semibold ${section === s.id ? 'bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-50' : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'}`}
+              >
+                {s.icon}
+                {s.label}
+              </button>
+            ))}
+          </div>
+
+          {section === 'workflow' && (
+            <div className="flex flex-wrap gap-1.5">
+              {([
+                { id: 'kanban' as const, label: 'Kanban', icon: <LayoutGrid size={13} /> },
+                { id: 'dag' as const, label: 'DAG Map', icon: <GitFork size={13} /> },
+                { id: 'executions' as const, label: 'Executions', icon: <Activity size={13} /> },
+              ]).map(m => (
+                <button
+                  key={m.id}
+                  onClick={() => { setViewMode(m.id); setMobileMenuOpen(false); }}
+                  className={`px-3 py-2 rounded-lg transition text-xs flex items-center gap-1.5 font-semibold ${viewMode === m.id ? 'bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-50' : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'}`}
+                >
+                  {m.icon}
+                  {m.label}
+                </button>
+              ))}
+              <button
+                onClick={() => {
+                  const activeFeatureName = workflow.state?.activeFeatureName;
+                  const activeFeature = workflow.state?.features.find(f => f.name === activeFeatureName);
+                  const implPhase = activeFeature?.phases.find(p => p.phase === 'implementation') || {
+                    phase: 'implementation', status: 'idle', filePath: null, content: null
+                  };
+                  setAuditingFeature({ name: activeFeatureName || 'Workspace', phaseState: implPhase });
+                  setMobileMenuOpen(false);
+                }}
+                className="px-3 py-2 rounded-lg text-xs flex items-center gap-1.5 font-semibold text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
+              >
+                <ShieldCheck size={13} className="text-blue-500" />
+                Review Portal
+              </button>
+            </div>
+          )}
+
+          <button
+            onClick={() => { workflow.setShowExpertiseAssessment(true); setMobileMenuOpen(false); }}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
+          >
+            <span className={`w-2 h-2 rounded-full ${
+              !workflow.state?.expertiseProfile || workflow.state.expertiseProfile.mode === 'power-user' ? 'bg-green-500' :
+              workflow.state.expertiseProfile.mode === 'domain-transfer' ? 'bg-blue-500' :
+              workflow.state.expertiseProfile.mode === 'tech-shield' ? 'bg-amber-500' : 'bg-purple-500'
+            }`} />
+            {!workflow.state?.expertiseProfile ? 'Set Profile' :
+              workflow.state.expertiseProfile.mode === 'power-user' ? 'Power User' :
+              workflow.state.expertiseProfile.mode === 'domain-transfer' ? 'Domain Transfer' :
+              workflow.state.expertiseProfile.mode === 'tech-shield' ? 'Business-Friendly' : 'Full Guidance'}
+          </button>
+        </div>
+      )}
 
       {/* Main body split container */}
       <div className="flex-1 flex overflow-hidden min-h-0">
 
         {section === 'agents' && (
           <AgentsPanel
-            agentsFile={agentsFile}
-            mcpServers={mcpFile.servers}
-            personaConfigs={personaConfigs}
-            specAgentsFile={specAgentsFile}
-            devopsAgentsFile={devopsAgentsFile}
-            onSaveAgents={handleSaveAgents}
-            onSavePersonas={handleSavePersonasList}
-            onSaveSpecAgents={handleSaveSpecAgents}
-            onSaveDevOpsAgents={handleSaveDevOpsAgents}
-            onEditPersona={setEditingPersona}
-            onApply={handleApplyMcp}
-            onApplySpecAgents={handleApplySpecAgents}
+            agentsFile={configStore.agentsFile}
+            mcpServers={configStore.mcpFile.servers}
+            personaConfigs={configStore.personaConfigs}
+            specAgentsFile={configStore.specAgentsFile}
+            devopsAgentsFile={configStore.devopsAgentsFile}
+            onSaveAgents={configStore.handleSaveAgents}
+            onSavePersonas={configStore.handleSavePersonasList}
+            onSaveSpecAgents={configStore.handleSaveSpecAgents}
+            onSaveDevOpsAgents={configStore.handleSaveDevOpsAgents}
+            onEditPersona={configStore.setEditingPersona}
+            onApply={configStore.handleApplyMcp}
+            onApplySpecAgents={configStore.handleApplySpecAgents}
+          />
+        )}
+
+        {section === 'requirements' && (
+          <RequirementsSection
+            agentConfig={configStore.agentConfig}
+            agentLabel={activeAgent(configStore.agentsFile)?.name ?? configStore.agentConfig.agentType}
+            onStateChange={workflow.setState}
+            onNavigate={setSection}
+            onOpenFeature={async (name) => {
+              await workflow.fetchState();
+              setSection('workflow');
+              await workflow.handleSelectFeature(name);
+            }}
           />
         )}
 
         {section === 'mcp' && (
-          <McpPanel mcpFile={mcpFile} onSave={handleSaveMcp} />
+          <McpPanel mcpFile={configStore.mcpFile} onSave={configStore.handleSaveMcp} />
         )}
 
         {section === 'extensions' && (
           <ExtensionsPanel
-            available={extState.available}
-            installed={extState.installed}
-            bundled={extState.bundled}
-            onAction={handleExtensionAction}
+            available={configStore.extState.available}
+            installed={configStore.extState.installed}
+            bundled={configStore.extState.bundled}
+            onAction={configStore.handleExtensionAction}
           />
         )}
 
-        {section === 'workflow' && (
-        <>
+        {/* Kept mounted while another section is open, so a running agent's
+            live console (and its scrollback) keeps receiving output. */}
+        <div className={section === 'workflow' ? 'contents' : 'hidden'}>
+        {/* Mobile sidebar backdrop */}
+        {!isMdOrAbove && !isSidebarCollapsed && (
+          <div className="fixed inset-0 z-30 bg-black/40" onClick={handleToggleSidebar} />
+        )}
         {/* Left Sidebar: Feature Manager */}
-        <aside className={`border-r border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-950/20 flex flex-col shrink-0 transition-all duration-300 ${isSidebarCollapsed ? 'w-12 items-center justify-between py-4' : 'w-64'}`}>
+        <aside className={`${!isMdOrAbove ? (isSidebarCollapsed ? 'hidden' : 'fixed inset-y-0 left-0 z-30 w-64 shadow-xl') : ''} ${isMdOrAbove ? '' : 'bg-white dark:bg-black'} ${isMdOrAbove ? 'border-r border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-950/20' : 'border-r border-zinc-200 dark:border-zinc-800'} flex flex-col shrink-0 transition-all duration-300 ${isMdOrAbove && isSidebarCollapsed ? 'w-12 items-center justify-between py-4' : isMdOrAbove ? 'w-64' : ''}`}>
           {isSidebarCollapsed ? (
             <>
               {/* Collapsed Top: Expand Toggle */}
@@ -1027,9 +626,9 @@ export default function Dashboard() {
                 title="Click to view Features list"
               >
                 <Folder size={18} />
-                {state?.features && state.features.length > 0 && (
+                {workflow.state?.features && workflow.state.features.length > 0 && (
                   <span className="absolute -top-1 -right-1 bg-black dark:bg-white text-white dark:text-black text-[9px] w-4 h-4 rounded-full flex items-center justify-center font-bold">
-                    {state.features.length}
+                    {workflow.state.features.length}
                   </span>
                 )}
               </div>
@@ -1058,13 +657,13 @@ export default function Dashboard() {
               </div>
 
               {/* Create feature form */}
-              <form onSubmit={handleCreateFeature} className="p-4 border-b border-zinc-200 dark:border-zinc-800 shrink-0">
+              <form onSubmit={workflow.handleCreateFeature} className="p-4 border-b border-zinc-200 dark:border-zinc-800 shrink-0">
                 <div className="flex gap-2">
                   <input
                     type="text"
                     placeholder="New feature name..."
-                    value={newFeatureName}
-                    onChange={(e) => setNewFeatureName(e.target.value)}
+                    value={workflow.newFeatureName}
+                    onChange={(e) => workflow.setNewFeatureName(e.target.value)}
                     className="flex-1 px-3 py-1.5 bg-white dark:bg-black border border-zinc-200 dark:border-zinc-800 rounded-md text-xs outline-none focus:border-zinc-400 dark:focus:border-zinc-650"
                   />
                   <button
@@ -1081,19 +680,19 @@ export default function Dashboard() {
                 <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
                   Features
                 </div>
-                {state?.features.map((feat) => {
-                  const isActive = state.activeFeatureName === feat.name;
+                {workflow.state?.features.map((feat) => {
+                  const isActive = workflow.state!.activeFeatureName === feat.name;
                   return (
                     <div
                       key={feat.name}
-                      onClick={() => handleSelectFeature(feat.name)}
+                      onClick={() => workflow.handleSelectFeature(feat.name)}
                       className={`group flex items-center justify-between px-2.5 py-2 rounded-md text-xs font-medium cursor-pointer transition ${isActive ? 'bg-zinc-100 dark:bg-zinc-900 text-zinc-950 dark:text-zinc-50' : 'text-zinc-500 hover:bg-zinc-50 dark:hover:bg-zinc-950'}`}
                     >
                       <span className="truncate">{feat.name}</span>
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
-                          handleDeleteFeature(feat.name);
+                          workflow.handleDeleteFeature(feat.name);
                         }}
                         className="p-1 hover:bg-zinc-200 dark:hover:bg-zinc-800 rounded text-zinc-400 hover:text-red-500 transition opacity-0 group-hover:opacity-100"
                       >
@@ -1102,13 +701,13 @@ export default function Dashboard() {
                     </div>
                   );
                 })}
-                {state?.features.length === 0 && (
+                {workflow.state?.features.length === 0 && (
                   <p className="text-xs text-zinc-400 italic p-2">No features created yet.</p>
                 )}
               </div>
 
               {/* Agent execution prompt box */}
-              <div className="p-4 border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-black shrink-0">
+              <div className="p-4 pb-6 border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-black shrink-0">
                 <div className="flex justify-between items-center mb-1">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
                     Trigger Agent: {activeExec.label}
@@ -1117,26 +716,26 @@ export default function Dashboard() {
                 </div>
                 <textarea
                   placeholder="Refinements or prompts..."
-                  value={prompt}
-                  onChange={(e) => setPrompt(e.target.value)}
-                  disabled={running || !state}
+                  value={phaseRunner.prompt}
+                  onChange={(e) => phaseRunner.setPrompt(e.target.value)}
+                  disabled={phaseRunner.running || !workflow.state}
                   className="w-full h-16 p-2 text-xs bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-md outline-none resize-none disabled:opacity-50"
                 />
-                {running ? (
+                {phaseRunner.running ? (
                   <button
                     onClick={() => {
-                      if (runningPhase) {
-                        handleStopPhase(runningPhase.phase, runningPhase.featureName);
+                      if (phaseRunner.runningPhase) {
+                        phaseRunner.handleStopPhase(phaseRunner.runningPhase.phase, phaseRunner.runningPhase.featureName);
                       }
                     }}
-                    className="w-full mt-2 py-1.5 bg-red-650 hover:bg-red-700 text-white rounded-md text-xs font-semibold transition flex items-center justify-center gap-1"
+                    className="w-full mt-2 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-md text-xs font-semibold transition flex items-center justify-center gap-1"
                   >
                     <X size={10} /> Stop Execution
                   </button>
                 ) : (
                   <button
-                    onClick={() => handleRunPhase(activeExec.phase, null)}
-                    disabled={!state}
+                    onClick={() => phaseRunner.handleRunPhase(activeExec.phase, null)}
+                    disabled={!workflow.state}
                     className="w-full mt-2 py-1.5 bg-black dark:bg-white text-white dark:text-black rounded-md text-xs font-semibold hover:opacity-90 transition flex items-center justify-center gap-1 disabled:opacity-50"
                   >
                     <Play size={10} fill="currentColor" /> Run {activeExec.label}
@@ -1149,40 +748,63 @@ export default function Dashboard() {
 
         {/* Central visual panel (Kanban/DAG) and editor split */}
         <main className="flex-1 flex flex-col min-w-0 overflow-hidden bg-white dark:bg-black relative">
-          
+
           {/* Split Area: Top (Visual Board), Bottom (Editor or Console) */}
-          <div className="flex-1 flex flex-col min-h-0">
-            {/* Visualizer Area (Kanban / DAG Map) */}
+          <div ref={splitContainerRef} className="flex-1 flex flex-col min-h-0">
+            {/* Visualizer Area (Kanban / DAG Map / Getting Started) */}
             {!isEditorMaximized && (
-              <div className="flex-1 min-h-[50%] relative">
-                {state ? (
+              <div className="flex-1 min-h-0 relative">
+                {showGettingStarted && section === 'workflow' ? (
+                  <GettingStartedGuide
+                    hasFeatures={hasFeatures}
+                    hasSpecKit={workspaceSpecKit === true}
+                    hasAgent={hasAgent}
+                    onSetUpSpecKit={handleSetUpSpecKit}
+                    onNavigate={(s) => { setSection(s); }}
+                    onDismiss={() => setGuideDismissed(true)}
+                  />
+                ) : workflow.state ? (
                   viewMode === 'kanban' ? (
                     <KanbanBoard
-                      state={state}
-                      onRunPhase={handleRunPhase}
-                      onApprovePhase={handleApprovePhase}
-                      onDiscardPhase={handleDiscardPhase}
-                      onSelectFeature={handleSelectFeature}
-                      onDeleteFeature={handleDeleteFeature}
-                      onSelectPhaseFile={handleLoadFile}
+                      state={workflow.state}
+                      onRunPhase={phaseRunner.handleRunPhase}
+                      onApprovePhase={workflow.handleApprovePhase}
+                      onDiscardPhase={workflow.handleDiscardPhase}
+                      onSelectFeature={workflow.handleSelectFeature}
+                      onDeleteFeature={workflow.handleDeleteFeature}
+                      onSelectPhaseFile={(p) => p && workflow.handleLoadFile(p)}
                       onCardDrop={handleCardDrop}
-                      onRerunGate={handleRerunGate}
+                      onRerunGate={phaseRunner.handleRerunGate}
                       onOpenReview={(name, phaseState) => setAuditingFeature({ name, phaseState })}
-                      onStopPhase={handleStopPhase}
+                      onStopPhase={phaseRunner.handleStopPhase}
+                      onFinishPhase={phaseRunner.handleFinishPhase}
+                      onAnswerPhase={(phase, feature, answer) => phaseRunner.handleRunPhase(phase, feature, answer)}
+                      onQuickBuild={phaseRunner.handleQuickBuild}
+                      onFixAndRetry={phaseRunner.handleFixAndRetry}
+                      onBrowserTest={(feature) => {
+                        setBrowserTestFeature(feature);
+                        setBrowserTestResult(null);
+                        setBrowserTestStatus(null);
+                      }}
+                      onPreview={async (feature) => {
+                        if (workflow.state?.activeFeatureName !== feature) await workflow.handleSelectFeature(feature);
+                        setActiveTab('preview');
+                      }}
+                      onCommit={(feature) => setCommitFeature(feature)}
                     />
                   ) : viewMode === 'dag' ? (
                     <DagMap
-                      state={state}
-                      onSelectFeature={handleSelectFeature}
-                      onSelectPhaseFile={handleLoadFile}
+                      state={workflow.state}
+                      onSelectFeature={workflow.handleSelectFeature}
+                      onSelectPhaseFile={(p) => p && workflow.handleLoadFile(p)}
                     />
                   ) : (
                     <ExecutionsView
-                      state={state}
-                      executions={executions}
-                      devopsAgents={devopsAgentsFile.agents}
-                      runningDevOps={runningDevOps}
-                      onRunDevOps={handleRunDevOps}
+                      state={workflow.state}
+                      executions={configStore.executions}
+                      devopsAgents={configStore.devopsAgentsFile.agents}
+                      runningDevOps={configStore.runningDevOps}
+                      onRunDevOps={handleRunDevOpsWithTab}
                       theme={theme}
                     />
                   )
@@ -1194,28 +816,48 @@ export default function Dashboard() {
               </div>
             )}
 
+            {/* Drag handle to resize the bottom panel — hidden on phone */}
+            {!isEditorMaximized && (
+              <div
+                onMouseDown={handleResizeMouseDown}
+                onTouchStart={handleResizeTouchStart}
+                className="shrink-0 h-1.5 cursor-row-resize border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 hover:bg-zinc-200 dark:hover:bg-zinc-800 active:bg-zinc-300 dark:active:bg-zinc-700 transition-colors group hidden sm:flex items-center justify-center"
+              >
+                <div className="w-8 h-0.5 rounded-full bg-zinc-300 dark:bg-zinc-700 group-hover:bg-zinc-400 dark:group-hover:bg-zinc-500 transition-colors" />
+              </div>
+            )}
+
             {/* Split panel: Content Editor, Terminal log console, or Full Terminal */}
-            <div className={`flex flex-col min-h-0 bg-white dark:bg-black transition-all duration-300 ${isEditorMaximized ? 'flex-1 h-full' : 'h-[40%] border-t border-zinc-200 dark:border-zinc-800'}`}>
+            <div
+              className={`flex flex-col min-h-0 pb-2 bg-white dark:bg-black ${isEditorMaximized ? 'flex-1 h-full' : ''}`}
+              style={isEditorMaximized ? undefined : { height: `${bottomPanelPct}%` }}
+            >
               {/* Tab Header for lower split */}
               <div className="flex justify-between items-center px-4 py-2 border-b border-zinc-150 dark:border-zinc-900 bg-zinc-50/70 dark:bg-zinc-950/20 shrink-0">
-                <div className="flex gap-4">
+                <div className="flex gap-4 overflow-x-auto">
                   <button
                     onClick={() => setActiveTab('editor')}
-                    className={`text-xs font-bold tracking-wide transition pb-1 border-b-2 ${activeTab === 'editor' ? 'text-black dark:text-white border-black dark:border-white' : 'text-zinc-400 border-transparent'}`}
+                    className={`text-xs font-bold tracking-wide transition pb-1 border-b-2 whitespace-nowrap ${activeTab === 'editor' ? 'text-black dark:text-white border-black dark:border-white' : 'text-zinc-400 border-transparent'}`}
                   >
-                    MARKDOWN EDITOR
+                    <span className="lg:hidden">EDITOR</span><span className="hidden lg:inline">MARKDOWN EDITOR</span>
                   </button>
                   <button
                     onClick={() => setActiveTab('console')}
-                    className={`text-xs font-bold tracking-wide transition pb-1 border-b-2 ${activeTab === 'console' ? 'text-black dark:text-white border-black dark:border-white' : 'text-zinc-400 border-transparent'}`}
+                    className={`text-xs font-bold tracking-wide transition pb-1 border-b-2 whitespace-nowrap ${activeTab === 'console' ? 'text-black dark:text-white border-black dark:border-white' : 'text-zinc-400 border-transparent'}`}
                   >
-                    AGENT RUN CONSOLE {running && <span className="inline-block w-2 h-2 rounded-full bg-blue-500 animate-pulse ml-1" />}
+                    <span className="lg:hidden">CONSOLE</span><span className="hidden lg:inline">AGENT RUN CONSOLE</span> {phaseRunner.running && <span className="inline-block w-2 h-2 rounded-full bg-blue-500 animate-pulse ml-1" />}
                   </button>
                   <button
                     onClick={() => setActiveTab('terminal')}
-                    className={`text-xs font-bold tracking-wide transition pb-1 border-b-2 ${activeTab === 'terminal' ? 'text-black dark:text-white border-black dark:border-white' : 'text-zinc-400 border-transparent'}`}
+                    className={`text-xs font-bold tracking-wide transition pb-1 border-b-2 whitespace-nowrap ${activeTab === 'terminal' ? 'text-black dark:text-white border-black dark:border-white' : 'text-zinc-400 border-transparent'}`}
                   >
-                    WORKSPACE TERMINAL
+                    <span className="lg:hidden">TERMINAL</span><span className="hidden lg:inline">WORKSPACE TERMINAL</span>
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('preview')}
+                    className={`text-xs font-bold tracking-wide transition pb-1 border-b-2 whitespace-nowrap ${activeTab === 'preview' ? 'text-black dark:text-white border-black dark:border-white' : 'text-zinc-400 border-transparent'}`}
+                  >
+                    PREVIEW
                   </button>
                 </div>
                 <button
@@ -1230,17 +872,22 @@ export default function Dashboard() {
               {/* Lower split content */}
               <div className="flex-1 min-h-0 overflow-hidden">
                 {activeTab === 'editor' && (
-                  <div className="h-full p-3 bg-white dark:bg-black">
+                  <div className="h-full p-3 bg-white dark:bg-black flex flex-col gap-2">
+                    {workflow.editorNotice && (
+                      <p role="alert" className="shrink-0 text-[11px] text-amber-700 dark:text-amber-400 bg-amber-500/10 rounded-md px-2 py-1">{workflow.editorNotice}</p>
+                    )}
+                    <div className="flex-1 min-h-0">
                     <MarkdownEditor
-                      filePath={selectedFile?.path || null}
-                      initialContent={selectedFile?.content || null}
-                      onSave={handleSaveFile}
-                      onToggleTask={handleToggleTask}
-                      state={state}
+                      filePath={workflow.selectedFile?.path || null}
+                      initialContent={workflow.selectedFile?.content || null}
+                      onSave={workflow.handleSaveFile}
+                      onToggleTask={workflow.handleToggleTask}
+                      state={workflow.state}
                       isMaximized={isEditorMaximized}
                       onToggleMaximize={() => setIsEditorMaximized(!isEditorMaximized)}
-                      onSelectFile={handleLoadFile}
+                      onSelectFile={workflow.handleLoadFile}
                     />
+                    </div>
                   </div>
                 )}
                 {/* Kept mounted (hidden when inactive) so streamed agent output
@@ -1248,29 +895,44 @@ export default function Dashboard() {
                 <div className={activeTab === 'console' ? 'h-full' : 'hidden'}>
                   <AgentConsole
                     ref={agentConsoleRef}
-                    active={activeTab === 'console'}
-                    running={running}
-                    onInput={handleAgentInput}
-                    onResize={handleAgentResize}
+                    active={section === 'workflow' && activeTab === 'console'}
+                    running={phaseRunner.running}
+                    onInput={phaseRunner.handleAgentInput}
+                    onResize={phaseRunner.handleAgentResize}
                   />
                 </div>
                 {activeTab === 'terminal' && (
                   <TerminalPanel />
                 )}
+                {/* Kept mounted so the running page isn't reloaded on every tab switch. */}
+                <div className={activeTab === 'preview' ? 'h-full' : 'hidden'}>
+                  <PreviewPanel
+                    active={section === 'workflow' && activeTab === 'preview'}
+                    featureName={workflow.state?.activeFeatureName ?? null}
+                  />
+                </div>
               </div>
             </div>
           </div>
         </main>
-        </>
-        )}
+        </div>
       </div>
       <AboutModal isOpen={showAbout} onClose={() => setShowAbout(false)} />
-      {editingPersona && (
+      <ExpertiseAssessmentModal
+        isOpen={workflow.showExpertiseAssessment}
+        onClose={() => workflow.setShowExpertiseAssessment(false)}
+        onSave={(profile) => configStore.handleSaveExpertise(profile, {
+          setShowExpertiseAssessment: workflow.setShowExpertiseAssessment,
+          fetchState: workflow.fetchState,
+        })}
+        current={workflow.state?.expertiseProfile}
+      />
+      {configStore.editingPersona && (
         <PersonaEditorModal
           isOpen={true}
-          onClose={() => setEditingPersona(null)}
-          persona={editingPersona}
-          onSave={handleSavePersona}
+          onClose={() => configStore.setEditingPersona(null)}
+          persona={configStore.editingPersona}
+          onSave={configStore.handleSavePersona}
         />
       )}
       {auditingFeature && (
@@ -1281,11 +943,75 @@ export default function Dashboard() {
           activePhaseState={auditingFeature.phaseState}
           theme={theme}
           onApprove={() => {
-            handleApprovePhase('implementation', auditingFeature.name);
+            workflow.handleApprovePhase('implementation', auditingFeature.name);
             setAuditingFeature(null);
           }}
         />
       )}
+      {browserTestFeature && (
+        <ChromeExtensionGuideModal
+          isOpen={true}
+          onClose={() => setBrowserTestFeature(null)}
+          featureName={browserTestFeature}
+          onRunTest={handleBrowserTest}
+          testStatus={browserTestStatus}
+          testResult={browserTestResult}
+        />
+      )}
+
+      {commitFeature && (
+        <GitCommitModal
+          isOpen={true}
+          onClose={() => setCommitFeature(null)}
+          featureName={commitFeature}
+        />
+      )}
+
+      {/* Floating chat widget */}
+      {chatOpen && (
+        <div className="fixed max-sm:inset-0 max-sm:rounded-none sm:bottom-20 sm:right-6 z-50 max-sm:w-full max-sm:h-full sm:w-[calc(100vw-3rem)] sm:max-w-[400px] sm:h-[70vh] sm:max-h-[520px] sm:rounded-xl shadow-2xl border border-zinc-200 dark:border-zinc-700 overflow-hidden flex flex-col bg-white dark:bg-zinc-950">
+          <div className="flex items-center justify-between px-4 py-2.5 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900">
+            <span className="text-sm font-semibold text-zinc-800 dark:text-zinc-200 flex items-center gap-2">
+              <MessageSquare size={14} /> Project Chat
+            </span>
+            <button
+              onClick={() => setChatOpen(false)}
+              className="p-1 rounded text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-800 transition"
+            >
+              <X size={16} />
+            </button>
+          </div>
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+            <ChatPanel active={chatOpen} />
+          </div>
+        </div>
+      )}
+      {/* Mobile-only features sidebar toggle */}
+      {!isMdOrAbove && section === 'workflow' && (
+        <button
+          onClick={handleToggleSidebar}
+          className="fixed bottom-4 left-4 z-40 w-10 h-10 rounded-full shadow-lg flex items-center justify-center bg-zinc-900 dark:bg-zinc-100 text-white dark:text-black hover:scale-105 transition-all"
+          title="Features"
+        >
+          <Folder size={16} />
+          {workflow.state?.features && workflow.state.features.length > 0 && (
+            <span className="absolute -top-1 -right-1 bg-blue-500 text-white text-[9px] w-4 h-4 rounded-full flex items-center justify-center font-bold">
+              {workflow.state.features.length}
+            </span>
+          )}
+        </button>
+      )}
+      <button
+        onClick={() => setChatOpen(prev => !prev)}
+        className={`fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-50 w-12 h-12 rounded-full shadow-lg flex items-center justify-center transition-all ${
+          chatOpen
+            ? 'bg-zinc-700 dark:bg-zinc-300 text-white dark:text-black'
+            : 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-black hover:scale-105'
+        }`}
+        title="Project Chat"
+      >
+        {chatOpen ? <X size={20} /> : <MessageSquare size={20} />}
+      </button>
     </div>
   );
 }

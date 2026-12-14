@@ -1,6 +1,6 @@
 import React from 'react';
-import { WorkflowState, FeatureWorkflow, WorkflowPhase, PhaseState, PersonaState } from '../domain/models/types';
-import { Play, Check, RotateCcw, AlertTriangle, CheckCircle2, ChevronRight, Trash2, ShieldCheck, ChevronDown, ChevronUp, ShieldAlert, Info, X } from 'lucide-react';
+import { WorkflowState, FeatureWorkflow, WorkflowPhase, PhaseState, PersonaState, PersonaId, isPhaseDone } from '../domain/models/types';
+import { Play, Check, RotateCcw, AlertTriangle, CheckCircle2, ChevronRight, Trash2, ShieldCheck, ChevronDown, ChevronUp, ShieldAlert, Info, X, MonitorPlay, Zap, Globe, GitCommit } from 'lucide-react';
 
 type KanbanBoardProps = {
   state: WorkflowState;
@@ -14,7 +14,23 @@ type KanbanBoardProps = {
   onRerunGate?: (featureName: string | null) => void;
   onOpenReview: (featureName: string, phaseState: PhaseState) => void;
   onStopPhase?: (phase: WorkflowPhase, featureName: string | null) => void;
+  // Interactive phases (Clarify) never exit on their own: "Finish" sends them to review.
+  onFinishPhase?: (phase: WorkflowPhase, featureName: string | null) => void;
+  // Opens the running project (Preview tab) once implementation is done.
+  onPreview?: (featureName: string) => void;
+  // Re-runs a phase that stopped to ask something, with the user's answer.
+  onAnswerPhase?: (phase: WorkflowPhase, featureName: string, answer: string) => void;
+  // Specification card: approve the spec, skip to Implementation and build now.
+  onQuickBuild?: (featureName: string) => void;
+  // Fix & Retry: targeted fix for a failed review persona.
+  onFixAndRetry?: (featureName: string, failedPersonaId: PersonaId, fixInstruction: string) => void;
+  onBrowserTest?: (featureName: string) => void;
+  onCommit?: (featureName: string) => void;
 };
+
+// What "Yes, proceed" tells an agent that stopped to ask before building.
+export const PROCEED_ANSWER =
+  'Yes, proceed with the implementation now, even though some checklists are incomplete. Where the spec is unclear, follow the plan and contracts, and list those choices in your final report. Do not stop to ask again.';
 
 const PERSONA_LABELS: Record<string, string> = {
   developer: 'Developer',
@@ -41,6 +57,8 @@ const personaChipClass = (status: PersonaState['status']): string => {
       return 'text-green-500 bg-green-500/10 border-green-500/20';
     case 'failed':
       return 'text-red-500 bg-red-500/10 border-red-500/20';
+    case 'unavailable':
+      return 'text-amber-600 bg-amber-500/10 border-amber-500/20';
     default:
       return 'text-zinc-400 bg-zinc-100 dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800';
   }
@@ -51,8 +69,8 @@ const PHASES: WorkflowPhase[] = [
   'clarification',
   'planning',
   'checklist',
-  'analyze',
   'tasks',
+  'analyze',
   'taskstoissues',
   'implementation'
 ];
@@ -79,18 +97,42 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   onCardDrop,
   onRerunGate,
   onOpenReview,
-  onStopPhase
+  onStopPhase,
+  onFinishPhase,
+  onPreview,
+  onAnswerPhase,
+  onQuickBuild,
+  onFixAndRetry,
+  onBrowserTest,
+  onCommit
 }) => {
+  const [answers, setAnswers] = React.useState<Record<string, string>>({});
+  const [fixInputs, setFixInputs] = React.useState<Record<string, string>>({});
   const [dragOverCol, setDragOverCol] = React.useState<string | null>(null);
   const [expandedGateFeature, setExpandedGateFeature] = React.useState<string | null>(null);
 
   const getDeveloperStatus = (activePhaseState: PhaseState): 'idle' | 'running' | 'passed' | 'failed' => {
     if (activePhaseState.status === 'idle') return 'idle';
+    if (activePhaseState.status === 'failed') return 'failed';
     if (activePhaseState.status === 'running') {
       const hasGateStarted = activePhaseState.personas?.some(p => p.status !== 'idle');
       return hasGateStarted ? 'passed' : 'running';
     }
     return 'passed';
+  };
+
+  // The review gate stopped at a failing reviewer, or never started because a
+  // reviewer isn't installed: the phase stays 'running' (blocked), but nothing
+  // is executing. Returns that reviewer.
+  const gateBlocker = (ps: PhaseState): PersonaState | null => {
+    if (ps.phase !== 'implementation' || !ps.personas) return null;
+    if (ps.status !== 'running' && ps.status !== 'failed') return null;
+    if (ps.personas.some(p => p.status === 'running')) return null;
+    return ps.personas.find(p => p.status === 'unavailable') ?? ps.personas.find(p => p.status === 'failed') ?? null;
+  };
+  const gateBlockedBy = (ps: PhaseState): string | null => {
+    const blocker = gateBlocker(ps);
+    return blocker ? PERSONA_LABELS[blocker.id] ?? blocker.id : null;
   };
 
   const isDeveloperPassedButGateIdle = (activePhaseState: PhaseState): boolean => {
@@ -128,7 +170,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   // Helper to determine which column a feature belongs to
   const getFeatureColumn = (feature: FeatureWorkflow): string => {
     for (const phase of feature.phases) {
-      if (phase.status !== 'approved') {
+      if (!isPhaseDone(phase.status)) {
         return phase.phase;
       }
     }
@@ -171,6 +213,19 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
         return (
           <span className="flex items-center gap-1 text-[10px] font-semibold text-green-500 bg-green-500/10 px-1.5 py-0.5 rounded border border-green-500/20">
             APPROVED
+          </span>
+        );
+      case 'skipped':
+        return (
+          <span className="flex items-center gap-1 text-[10px] font-semibold text-zinc-500 bg-zinc-500/10 px-1.5 py-0.5 rounded border border-zinc-500/20" title="Skipped by a quick build — you can still run it">
+            SKIPPED
+          </span>
+        );
+      case 'failed':
+        return (
+          <span className="flex items-center gap-1 text-[10px] font-semibold text-red-500 bg-red-500/10 px-1.5 py-0.5 rounded border border-red-500/20">
+            <AlertTriangle size={10} />
+            FAILED
           </span>
         );
       default:
@@ -233,8 +288,8 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
       </div>
 
       {/* Columns wrapper */}
-      <div className="flex-1 flex gap-4 px-6 pb-6 overflow-x-auto min-h-0">
-        {(['specification', 'clarification', 'planning', 'checklist', 'analyze', 'tasks', 'taskstoissues', 'implementation', 'completed'] as const).map(colKey => {
+      <div className="flex-1 flex gap-4 px-4 md:px-6 pb-6 overflow-x-auto min-h-0 snap-x snap-mandatory sm:snap-none">
+        {(['specification', 'clarification', 'planning', 'checklist', 'tasks', 'analyze', 'taskstoissues', 'implementation', 'completed'] as const).map(colKey => {
           const colFeatures = state.features.filter(f => getFeatureColumn(f) === colKey);
           
           return (
@@ -244,7 +299,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
               onDragEnter={(e) => handleDragEnter(e, colKey)}
               onDragLeave={handleDragLeave}
               onDrop={(e) => handleDrop(e, colKey)}
-              className={`flex flex-col flex-shrink-0 w-72 h-full border rounded-lg overflow-hidden transition-all duration-200 ${
+              className={`flex flex-col flex-shrink-0 w-72 h-full border rounded-lg overflow-hidden transition-all duration-200 snap-start ${
                 dragOverCol === colKey
                   ? 'border-dashed border-zinc-400 dark:border-zinc-500 bg-zinc-100/70 dark:bg-zinc-900/40 ring-1 ring-zinc-400 dark:ring-zinc-500'
                   : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/20'
@@ -306,7 +361,26 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                           {/* Action area based on status */}
                           {colKey !== 'completed' && (
                             <div className="flex justify-between items-center mt-3">
-                              {getStatusBadge(activePhaseState.status, activePhaseState.stale)}
+                              {gateBlocker(activePhaseState)?.status === 'unavailable' ? (
+                                <span
+                                  className="flex items-center gap-1 text-[10px] font-semibold text-amber-600 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20"
+                                  title={gateBlocker(activePhaseState)?.note ?? 'A reviewer is not installed in this workspace.'}
+                                >
+                                  <AlertTriangle size={10} />
+                                  BLOCKED · {gateBlockedBy(activePhaseState)} NOT INSTALLED
+                                </span>
+                              ) : gateBlockedBy(activePhaseState) ? (
+                                <span
+                                  className="flex items-center gap-1 text-[10px] font-semibold text-red-500 bg-red-500/10 px-1.5 py-0.5 rounded border border-red-500/20"
+                                  title="A reviewer failed the implementation. Read its report, fix the problems, then re-run the review."
+                                >
+                                  <AlertTriangle size={10} />
+                                  BLOCKED · {gateBlockedBy(activePhaseState)}
+                                </span>
+                              ) : getStatusBadge(activePhaseState.status, activePhaseState.stale)}
+                              {colKey === 'implementation' && activePhaseState.quickBuild && (
+                                <span className="text-[9px] font-semibold text-zinc-500 flex items-center gap-0.5" title="Built from the spec with Quick build"><Zap size={9} /> QUICK BUILD</span>
+                              )}
 
                               {progress && (
                                 <span className="text-[10px] font-mono text-zinc-400 bg-zinc-100 dark:bg-zinc-900 px-1 py-0.5 rounded">
@@ -370,9 +444,10 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                   {/* List of personas */}
                                   <div className="space-y-2">
                                     {['developer', 'qa', 'code-review', 'security', 'tech-lead'].map(id => {
-                                      let status: 'idle' | 'running' | 'passed' | 'failed' = 'idle';
+                                      let status: PersonaState['status'] = 'idle';
                                       let reportPath: string | null = null;
                                       let label = '';
+                                      let note: string | undefined;
 
                                       if (id === 'developer') {
                                         status = getDeveloperStatus(activePhaseState);
@@ -381,7 +456,8 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                       } else {
                                         const personaState = activePhaseState.personas?.find(p => p.id === id) || { id, status: 'idle', reportPath: null };
                                         status = personaState.status;
-                                        reportPath = personaState.reportPath;
+                                        reportPath = personaState.reportPath ?? null;
+                                        note = 'note' in personaState ? personaState.note : undefined;
                                         label = id === 'qa' ? 'QA Agent' : id === 'code-review' ? 'Code Reviewer' : id === 'security' ? 'Security Auditor' : 'Tech Lead';
                                       }
 
@@ -393,6 +469,8 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                               ? 'bg-green-500/5 border-green-500/20 dark:border-green-500/10'
                                               : status === 'failed'
                                               ? 'bg-red-500/5 border-red-500/20 dark:border-red-500/10'
+                                              : status === 'unavailable'
+                                              ? 'bg-amber-500/5 border-amber-500/20 dark:border-amber-500/10'
                                               : status === 'running'
                                               ? 'bg-blue-500/5 border-blue-500/20 dark:border-blue-500/10 animate-pulse'
                                               : 'bg-white dark:bg-black border-zinc-200 dark:border-zinc-850'
@@ -409,6 +487,8 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                                     ? 'bg-green-500'
                                                     : status === 'failed'
                                                     ? 'bg-red-500'
+                                                    : status === 'unavailable'
+                                                    ? 'bg-amber-500'
                                                     : status === 'running'
                                                     ? 'bg-blue-500 animate-ping'
                                                     : 'bg-zinc-300 dark:bg-zinc-700'
@@ -417,6 +497,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                               <p className="text-[9px] text-zinc-400 dark:text-zinc-500 mt-0.5 leading-normal">
                                                 {PERSONA_DESCRIPTIONS[id]}
                                               </p>
+                                              {note && <p className={`text-[9px] mt-0.5 leading-normal ${status === 'unavailable' ? 'text-amber-700 dark:text-amber-400' : 'text-red-600 dark:text-red-400'}`}>{note}</p>}
                                             </div>
 
                                             <div className="flex items-center gap-1 shrink-0">
@@ -432,7 +513,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                               {status === 'running' && (
                                                 <button
                                                   onClick={() => onStopPhase?.('implementation', feature.name)}
-                                                  className="text-[9px] font-semibold text-white bg-red-650 hover:bg-red-700 px-1.5 py-0.5 rounded transition flex items-center gap-1 shrink-0"
+                                                  className="text-[9px] font-semibold text-white bg-red-600 hover:bg-red-700 px-1.5 py-0.5 rounded transition flex items-center gap-1 shrink-0"
                                                   title="Stop execution of this agent persona"
                                                 >
                                                   <X size={8} /> Stop
@@ -447,7 +528,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                                   Report
                                                 </button>
                                               ) : (
-                                                id !== 'developer' && status !== 'running' && <span className="text-[9px] text-zinc-400 italic shrink-0">No report</span>
+                                                id !== 'developer' && status !== 'running' && status !== 'unavailable' && <span className="text-[9px] text-zinc-400 italic shrink-0">No report</span>
                                               )}
                                             </div>
                                           </div>
@@ -471,29 +552,180 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                           )}
                         </div>
 
+                        {/* Fix Mode: shown when a review persona failed the gate */}
+                        {gateBlocker(activePhaseState)?.status === 'failed' && onFixAndRetry && (
+                          <div className="mt-3 p-2.5 rounded-md border border-red-500/20 bg-red-500/5 text-[10px] leading-normal space-y-2" onClick={e => e.stopPropagation()}>
+                            {gateBlocker(activePhaseState)?.failureSummary && (
+                              <p className="text-red-700 dark:text-red-300 font-medium line-clamp-3">
+                                <ShieldAlert size={10} className="inline mr-1 -mt-px" />
+                                {gateBlocker(activePhaseState)!.failureSummary}
+                              </p>
+                            )}
+                            {gateBlocker(activePhaseState)?.suggestedFix && (
+                              <button
+                                onClick={() => onFixAndRetry(feature.name, gateBlocker(activePhaseState)!.id, gateBlocker(activePhaseState)!.suggestedFix!)}
+                                className="w-full text-left px-2 py-1.5 rounded bg-black dark:bg-white text-white dark:text-black font-semibold text-[10px] hover:opacity-90 transition"
+                              >
+                                Apply Suggested Fix: {gateBlocker(activePhaseState)!.suggestedFix}
+                              </button>
+                            )}
+                            <div className="flex items-center gap-1">
+                              <input
+                                value={fixInputs[feature.name] ?? ''}
+                                onChange={e => setFixInputs(fi => ({ ...fi, [feature.name]: e.target.value }))}
+                                placeholder="Or describe a custom fix…"
+                                aria-label="Custom fix instruction"
+                                className="flex-1 min-w-[90px] px-1.5 py-1 rounded border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950"
+                              />
+                              <button
+                                onClick={() => {
+                                  const instruction = (fixInputs[feature.name] ?? '').trim();
+                                  if (instruction) {
+                                    onFixAndRetry(feature.name, gateBlocker(activePhaseState)!.id, instruction);
+                                    setFixInputs(fi => ({ ...fi, [feature.name]: '' }));
+                                  }
+                                }}
+                                disabled={!(fixInputs[feature.name] ?? '').trim()}
+                                className="px-2 py-1 rounded bg-black dark:bg-white text-white dark:text-black font-semibold disabled:opacity-40 transition"
+                              >
+                                Fix &amp; Retry
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* The last run stopped and needs the user (e.g. Implement asked a question) */}
+                        {activePhaseState.attention && (
+                          <div className={`mt-3 p-2 rounded-md border text-[10px] leading-normal space-y-1.5 ${
+                            activePhaseState.status === 'failed'
+                              ? 'border-red-500/30 bg-red-500/10'
+                              : 'border-amber-500/30 bg-amber-500/10'
+                          }`} onClick={e => e.stopPropagation()}>
+                            <p className={`font-semibold flex items-start gap-1 ${
+                              activePhaseState.status === 'failed'
+                                ? 'text-red-700 dark:text-red-300'
+                                : 'text-amber-800 dark:text-amber-300'
+                            }`}><AlertTriangle size={11} className="mt-px shrink-0" /> {activePhaseState.attention.message}</p>
+                            {activePhaseState.attention.question && (
+                              <p className="text-zinc-700 dark:text-zinc-300">The agent asked: <em>{activePhaseState.attention.question}</em></p>
+                            )}
+                            {onAnswerPhase && (
+                              <div className="flex flex-wrap items-center gap-1">
+                                {colKey === 'implementation' && (
+                                  <button
+                                    onClick={() => onAnswerPhase(colKey, feature.name, PROCEED_ANSWER)}
+                                    className="px-2 py-0.5 rounded bg-black dark:bg-white text-white dark:text-black font-semibold"
+                                  >
+                                    Yes, proceed
+                                  </button>
+                                )}
+                                <input
+                                  value={answers[feature.name] ?? ''}
+                                  onChange={e => setAnswers(a => ({ ...a, [feature.name]: e.target.value }))}
+                                  placeholder="Or type your answer…"
+                                  aria-label="Your answer to the agent"
+                                  className="flex-1 min-w-[90px] px-1.5 py-0.5 rounded border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950"
+                                />
+                                <button
+                                  onClick={() => { const a = (answers[feature.name] ?? '').trim(); if (a && colKey !== 'completed') { onAnswerPhase(colKey, feature.name, a); setAnswers(x => ({ ...x, [feature.name]: '' })); } }}
+                                  disabled={!(answers[feature.name] ?? '').trim()}
+                                  className="px-2 py-0.5 rounded border border-zinc-200 dark:border-zinc-800 font-semibold disabled:opacity-40"
+                                >
+                                  Send
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
                         {/* Interactive Phase Control buttons on cards */}
-                        <div className="mt-4 pt-3 border-t border-zinc-100 dark:border-zinc-900 flex justify-end items-center gap-1.5">
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onSelectPhaseFile(activePhaseState.filePath);
-                            }}
-                            disabled={!activePhaseState.filePath}
-                            className="mr-auto text-[10px] hover:underline text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 disabled:opacity-0"
-                          >
-                            Open File
-                          </button>
+                        <div className="mt-4 pt-3 border-t border-zinc-100 dark:border-zinc-900 flex flex-wrap items-center gap-1.5">
+                          {colKey !== 'completed' && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onSelectPhaseFile(activePhaseState.filePath);
+                              }}
+                              disabled={!activePhaseState.filePath}
+                              className="mr-auto text-[10px] hover:underline text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 disabled:opacity-0"
+                            >
+                              Open File
+                            </button>
+                          )}
+
+                          {onPreview && (colKey === 'completed' || (colKey === 'implementation' && ['awaiting_review', 'approved'].includes(activePhaseState.status))) && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onPreview(feature.name);
+                              }}
+                              title="Run the project and see the changes"
+                              className="flex-1 flex items-center justify-center gap-1 py-1 px-2 border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-900 text-zinc-600 dark:text-zinc-400 text-[10px] font-medium rounded transition"
+                            >
+                              <MonitorPlay size={10} /> Preview
+                            </button>
+                          )}
+
+                          {onBrowserTest && (colKey === 'completed' || (colKey === 'implementation' && ['awaiting_review', 'approved'].includes(activePhaseState.status))) && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onBrowserTest(feature.name);
+                              }}
+                              title="Run acceptance tests in the browser using Chrome extension"
+                              className="flex-1 flex items-center justify-center gap-1 py-1 px-2 border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-900 text-zinc-600 dark:text-zinc-400 text-[10px] font-medium rounded transition"
+                            >
+                              <Globe size={10} /> Test
+                            </button>
+                          )}
+
+                          {onCommit && (colKey === 'completed' || (colKey === 'implementation' && ['awaiting_review', 'approved'].includes(activePhaseState.status))) && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onCommit(feature.name);
+                              }}
+                              title="Commit and push changes to GitHub"
+                              className="flex-1 flex items-center justify-center gap-1 py-1 px-2 border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-900 text-zinc-600 dark:text-zinc-400 text-[10px] font-medium rounded transition"
+                            >
+                              <GitCommit size={10} /> Commit
+                            </button>
+                          )}
 
                           {colKey !== 'completed' ? (
                             activePhaseState.status !== 'approved' ? (
                               <>
-                                {activePhaseState.status === 'running' ? (
+                                {gateBlockedBy(activePhaseState) && onRerunGate && (
+                                  <button
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onRerunGate(feature.name);
+                                    }}
+                                    title="Run the reviewers again, without re-running the implementation"
+                                    className="flex items-center gap-0.5 p-1 px-2 border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-900 text-[10px] font-semibold rounded transition"
+                                  >
+                                    <ShieldCheck size={8} /> Re-run review
+                                  </button>
+                                )}
+                                {colKey === 'clarification' && activePhaseState.status === 'running' && onFinishPhase && (
+                                  <button
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onFinishPhase(colKey, feature.name);
+                                    }}
+                                    title="Clarify waits for more input after it finishes. Close the session and review spec.md."
+                                    className="flex items-center gap-0.5 p-1 px-2 bg-black dark:bg-white text-white dark:text-black hover:opacity-90 text-[10px] font-semibold rounded transition"
+                                  >
+                                    <Check size={8} /> Finish
+                                  </button>
+                                )}
+                                {activePhaseState.status === 'running' && !gateBlockedBy(activePhaseState) ? (
                                   <button
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       onStopPhase?.(colKey, feature.name);
                                     }}
-                                    className="flex items-center gap-0.5 p-1 px-2 bg-red-650 hover:bg-red-700 text-white text-[10px] font-semibold rounded transition"
+                                    className="flex items-center gap-0.5 p-1 px-2 bg-red-600 hover:bg-red-700 text-white text-[10px] font-semibold rounded transition"
                                   >
                                     <X size={8} /> Stop
                                   </button>
@@ -515,13 +747,26 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                        e.stopPropagation();
                                        onOpenReview(feature.name, activePhaseState);
                                      }}
-                                     disabled={activePhaseState.status === 'running'}
+                                     disabled={activePhaseState.status === 'running' && !gateBlockedBy(activePhaseState)}
                                      title="Open the human developer audit portal"
                                      className="flex items-center gap-0.5 p-1 px-2 border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-900 text-[10px] font-semibold rounded transition disabled:opacity-50"
                                    >
                                      <ShieldCheck size={8} /> Review
                                    </button>
                                  )}
+
+                                {colKey === 'specification' && activePhaseState.status === 'awaiting_review' && onQuickBuild && (
+                                  <button
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onQuickBuild(feature.name);
+                                    }}
+                                    title="Approve this spec and build it now. Clarification to Tasks are skipped; your agent works out the plan and tasks from the spec and the existing code, and records its assumptions in tasks.md."
+                                    className="flex items-center gap-0.5 p-1 px-2 bg-black dark:bg-white text-white dark:text-black hover:opacity-90 text-[10px] font-semibold rounded transition"
+                                  >
+                                    <Zap size={8} fill="currentColor" /> Quick build
+                                  </button>
+                                )}
 
                                 {activePhaseState.status === 'awaiting_review' && (
                                   <button
@@ -547,7 +792,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                               </button>
                             )
                           ) : (
-                            <span className="flex items-center gap-0.5 text-green-500 font-bold text-[10px] uppercase">
+                            <span className="w-full flex items-center justify-center gap-0.5 text-green-500 font-bold text-[10px] uppercase">
                               <CheckCircle2 size={10} /> Complete
                             </span>
                           )}

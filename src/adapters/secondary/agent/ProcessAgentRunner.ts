@@ -1,4 +1,4 @@
-import { AgentRunnerPort } from "../../../domain/ports/out/AgentRunnerPort";
+import { AgentCommand, AgentRunnerPort } from "../../../domain/ports/out/AgentRunnerPort";
 import {
   WorkflowPhase,
   AgentConfig,
@@ -10,6 +10,7 @@ import { DevOpsAgent } from "../../../domain/models/devopsAgents";
 import type * as pty from "node-pty";
 import { loadPty } from "../pty/ptyLoader";
 import { meter } from "../../../domain/services/CostMeter";
+import { ClaudeStreamRenderer, costFromResult } from "./claudeStream";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -25,8 +26,35 @@ const PHASE_COMMANDS: Record<WorkflowPhase, string> = {
   implementation: "/speckit.implement",
 };
 
+// Extra environment for every agent run, e.g. a fresh Zoom MCP access token
+// referenced as ${ZOOM_MEETINGS_MCP_ACCESS_TOKEN} by MCP server headers.
+export type AgentEnvProvider = () => Promise<Record<string, string>>;
+
+// How Spec Kit commands are invoked in a workspace. Spec Kit records it in
+// .specify/integration.json: older installs (and most agents) use "." —
+// "/speckit.specify" — while Spec Kit ≥1.2 with Claude installs skills invoked
+// as "/speckit-specify". Commands are authored in the dotted form and adapted.
+export function speckitInvocation(workspacePath: string, slash: string): string {
+  if (!slash.startsWith("/speckit.")) return slash;
+  let sep = ".";
+  try {
+    const cfg = JSON.parse(fs.readFileSync(path.join(workspacePath, ".specify", "integration.json"), "utf-8"));
+    const active = cfg?.integration ?? cfg?.default_integration;
+    const configured = cfg?.integration_settings?.[active]?.invoke_separator;
+    if (typeof configured === "string" && configured) sep = configured;
+  } catch {
+    // no integration.json (older Spec Kit): keep the dotted form
+  }
+  return sep === "." ? slash : `/${slash.slice(1).split(".").join(sep)}`;
+}
+
 export class ProcessAgentRunner implements AgentRunnerPort {
-  private activeProcesses = new Map<string, pty.IPty>();
+  // activeProcesses: the live sessions. Pass a shared map to keep them across
+  // a fresh runner (e.g. `next dev` reloading this module with new code).
+  constructor(
+    private envProvider?: AgentEnvProvider,
+    private activeProcesses = new Map<string, pty.IPty>()
+  ) {}
 
   private phaseKey(featureName: string | null, phase: WorkflowPhase): string {
     return `${featureName || "global"}-${phase}`;
@@ -112,10 +140,12 @@ export class ProcessAgentRunner implements AgentRunnerPort {
     userPrompt?: string,
     onData?: (text: string) => void,
     onCost?: (cost: CostMetadata) => void,
+    options?: { instruction?: string },
   ): Promise<number> {
     const specArg =
       phase !== "constitution" && featureName ? `specs/${featureName}` : null;
-    const slashCmd = `${PHASE_COMMANDS[phase]}${specArg ? ` ${specArg}` : ""}`;
+    const slashCmd = options?.instruction?.trim()
+      || `${speckitInvocation(workspacePath, PHASE_COMMANDS[phase])}${specArg ? ` ${specArg}` : ""}`;
 
     const context = userPrompt?.trim();
     const fullPrompt = context ? `${context}\n\n${slashCmd}` : slashCmd;
@@ -123,6 +153,10 @@ export class ProcessAgentRunner implements AgentRunnerPort {
     return this.spawnAgent({
       workspacePath,
       procKey: this.phaseKey(featureName, phase),
+      feature: phase !== "constitution" ? featureName : null,
+      // Clarify is a Q&A with the user (answered via the terminal); every other
+      // phase is a one-shot task and must exit when done.
+      interactive: phase === "clarification",
       doneTag: phase,
       agentConfig,
       fullPrompt,
@@ -140,11 +174,12 @@ export class ProcessAgentRunner implements AgentRunnerPort {
     onCost?: (cost: CostMetadata) => void,
   ): Promise<number> {
     // Personas always operate on a specific feature's artifacts.
-    const fullPrompt = `${persona.command} specs/${featureName}`;
+    const fullPrompt = `${speckitInvocation(workspacePath, persona.command)} specs/${featureName}`;
 
     return this.spawnAgent({
       workspacePath,
       procKey: this.personaKey(featureName, persona.id),
+      feature: featureName,
       doneTag: `persona:${persona.id}`,
       agentConfig,
       fullPrompt,
@@ -164,12 +199,13 @@ export class ProcessAgentRunner implements AgentRunnerPort {
   ): Promise<number> {
     // DevOps agents target a feature's artifacts when one is active, else run
     // workspace-wide. The leading slash mirrors how phases/personas invoke commands.
-    const slash = agent.command.startsWith("/") ? agent.command : `/${agent.command}`;
+    const slash = speckitInvocation(workspacePath, agent.command.startsWith("/") ? agent.command : `/${agent.command}`);
     const fullPrompt = featureName ? `${slash} specs/${featureName}` : slash;
 
     return this.spawnAgent({
       workspacePath,
       procKey: this.devopsKey(featureName, agent.id),
+      feature: featureName,
       doneTag: `devops:${agent.id}`,
       agentConfig,
       fullPrompt,
@@ -179,10 +215,35 @@ export class ProcessAgentRunner implements AgentRunnerPort {
     });
   }
 
+  async runCommand(
+    workspacePath: string,
+    command: AgentCommand,
+    agentConfig: AgentConfig,
+    onData?: (text: string) => void,
+    onCost?: (cost: CostMetadata) => void,
+  ): Promise<number> {
+    const context = command.context?.trim();
+    // No slash command: a plain instruction (e.g. preparing the preview).
+    const slash = command.command
+      ? speckitInvocation(workspacePath, command.command.startsWith("/") ? command.command : `/${command.command}`)
+      : "";
+    const slashCmd = slash && command.args ? `${slash} ${command.args}` : slash;
+    return this.spawnAgent({
+      workspacePath,
+      procKey: command.key,
+      doneTag: `command:${slash || command.key}`,
+      agentConfig,
+      fullPrompt: [context, slashCmd].filter(Boolean).join("\n\n"),
+      onData,
+      onCost,
+      restricted: command.restricted,
+    });
+  }
+
   // Shared spawn path for both phase and persona runs: spawns the agent CLI
   // under a PTY (so interactive CLIs detect a TTY), streams output, and resolves
   // with the exit code.
-  private spawnAgent(opts: {
+  private async spawnAgent(opts: {
     workspacePath: string;
     procKey: string;
     doneTag: string;
@@ -192,10 +253,34 @@ export class ProcessAgentRunner implements AgentRunnerPort {
     onCost?: (cost: CostMetadata) => void;
     persona?: PersonaConfig;
     devops?: DevOpsAgent;
+    restricted?: AgentCommand["restricted"];
+    // Feature the run is about. Spec Kit scripts resolve the feature directory
+    // from SPECIFY_FEATURE_DIRECTORY first (else the last-specified feature in
+    // .specify/feature.json, which is wrong with several features in flight).
+    feature?: string | null;
+    // Keep the CLI's interactive session open for user input (e.g. clarify).
+    // Otherwise Claude runs in print mode so the process exits when finished.
+    interactive?: boolean;
   }): Promise<number> {
-    const { workspacePath, procKey, doneTag, agentConfig, fullPrompt, onData, onCost } =
+    const { workspacePath, procKey, doneTag, agentConfig: baseConfig, fullPrompt, onData, onCost } =
       opts;
-    const { cmd, args, stdin } = this.buildSpawnArgs(agentConfig, fullPrompt);
+    const agentConfig = opts.persona?.agentType
+      ? { ...baseConfig, agentType: opts.persona.agentType }
+      : baseConfig;
+    const { cmd, args, stdin } = this.buildSpawnArgs(agentConfig, fullPrompt, opts.restricted, opts.interactive);
+    // Print-mode Claude and Codex stream JSON events; render them as readable log lines.
+    const jsonAgent = agentConfig.agentType === "claude" || agentConfig.agentType === "openai";
+    const stream = jsonAgent && !opts.interactive ? new ClaudeStreamRenderer() : null;
+    // Only await when a provider is configured, so runs without one still
+    // spawn synchronously (callers may stop/write to the process right away).
+    let extraEnv: Record<string, string> = {};
+    if (this.envProvider) {
+      try {
+        extraEnv = (await this.envProvider()) ?? {};
+      } catch {
+        // optional extras (e.g. Zoom not connected) never block a run
+      }
+    }
 
     // Buffer all terminal output and measure wall-clock duration so we can
     // compute a model/CLI-agnostic cost estimate when the process exits.
@@ -231,6 +316,10 @@ export class ProcessAgentRunner implements AgentRunnerPort {
         cwd: workspacePath,
         env: {
           ...process.env,
+          ...extraEnv,
+          ...(opts.feature
+            ? { SPECIFY_FEATURE_DIRECTORY: `specs/${opts.feature}`, SPECIFY_FEATURE: opts.feature }
+            : {}),
           TERM: "xterm-256color",
           ...(opts.persona
             ? {
@@ -271,25 +360,47 @@ export class ProcessAgentRunner implements AgentRunnerPort {
         child.write("\x04");
       }
 
+      // Heartbeat: non-Claude agents (e.g. Codex) may produce no output for
+      // minutes while the model thinks. Send a periodic keepalive so the
+      // frontend's stream-timeout doesn't fire.
+      let lastDataTime = Date.now();
+      const HEARTBEAT_INTERVAL_MS = 30_000;
+      const heartbeat = agentConfig.agentType !== "claude"
+        ? setInterval(() => {
+            if (Date.now() - lastDataTime >= HEARTBEAT_INTERVAL_MS) {
+              onData?.("\x1b[2m⏳ Agent is still working…\x1b[0m\r\n");
+            }
+          }, HEARTBEAT_INTERVAL_MS)
+        : null;
+
       child.onData((data: string) => {
+        lastDataTime = Date.now();
         fullOutput += data;
-        onData?.(data);
+        if (!stream) return onData?.(data);
+        const text = stream.push(data);
+        if (text) onData?.(text);
       });
 
       child.onExit(({ exitCode }: { exitCode: number }) => {
+        if (heartbeat) clearInterval(heartbeat);
         this.activeProcesses.delete(procKey);
+        const rest = stream?.flush();
+        if (rest) onData?.(rest);
         onData?.(`\nProcess exited with code ${exitCode}\n`);
 
-        // Compute and emit the agnostic cost/usage estimate for this run.
+        // Cost/usage: exact when Claude reported it, else the agnostic estimate.
         try {
-          const cost = meter({
-            agentType: agentConfig.agentType,
-            model: opts.persona?.model ?? opts.devops?.model ?? agentConfig.model,
-            promptText: fullPrompt,
-            outputText: fullOutput,
-            durationMs: Date.now() - startTime,
-          });
-          onCost?.(cost);
+          onCost?.(
+            stream?.result
+              ? costFromResult(stream.result)
+              : meter({
+                  agentType: agentConfig.agentType,
+                  model: opts.persona?.model ?? opts.devops?.model ?? agentConfig.model,
+                  promptText: fullPrompt,
+                  outputText: fullOutput,
+                  durationMs: Date.now() - startTime,
+                }),
+          );
         } catch {
           // cost capture is best-effort; never block the run on it
         }
@@ -317,16 +428,55 @@ export class ProcessAgentRunner implements AgentRunnerPort {
   private buildSpawnArgs(
     config: AgentConfig,
     prompt: string,
+    restricted?: AgentCommand["restricted"],
+    interactive?: boolean,
   ): { cmd: string; args: string[]; stdin?: string } {
     const agentType = config.agentType;
     const cliPath = config.agentPath || this.getDefaultCli(agentType);
 
+    // Unattended, least-privilege run: print mode (no TTY prompts, no first-run
+    // bypass confirmation), "dontAsk" denies anything not allow-listed, and only
+    // the given MCP servers are loaded.
+    if (agentType === "claude" && restricted) {
+      const servers = Object.keys(restricted.mcpServers).length
+        ? ["--mcp-config", JSON.stringify({ mcpServers: restricted.mcpServers })]
+        : [];
+      return {
+        cmd: cliPath,
+        args: [
+          "-p",
+          "--output-format", "stream-json", "--verbose",
+          "--permission-mode", "dontAsk",
+          "--strict-mcp-config",
+          ...servers,
+          "--allowedTools", ...restricted.allowedTools,
+          "--",
+          prompt,
+        ],
+      };
+    }
+
     switch (agentType) {
-      case "claude":
+      case "claude": {
+        // Wire in the Chrome extension MCP server so agents can perform
+        // visual browser checks when needed (e.g. QA quickstart).
+        const chromeMcp = ["--mcp-config", JSON.stringify({
+          mcpServers: {
+            'chrome-browser': {
+              command: 'npx',
+              args: ['-y', '@anthropic/claude-in-chrome-mcp'],
+            },
+          },
+        })];
         return {
           cmd: cliPath,
-          args: ["--permission-mode", "bypassPermissions", prompt],
+          // Interactive sessions never exit on their own; one-shot runs use
+          // print mode (exits when done) with a JSON event stream for live logs.
+          args: interactive
+            ? [...chromeMcp, "--permission-mode", "bypassPermissions", prompt]
+            : ["-p", "--output-format", "stream-json", "--verbose", ...chromeMcp, "--permission-mode", "bypassPermissions", "--", prompt],
         };
+      }
       case "gemini":
         return {
           cmd: cliPath,
@@ -338,12 +488,13 @@ export class ProcessAgentRunner implements AgentRunnerPort {
           cmd: cliPath,
           args: [prompt],
         };
-      case "openai":
+      case "openai": {
+        const modelArgs = config.model ? ["-m", config.model] : [];
         return {
           cmd: cliPath,
-          args: ["exec", "-"],
-          stdin: prompt,
+          args: ["exec", "--json", "--dangerously-bypass-approvals-and-sandbox", ...modelArgs, "--", prompt],
         };
+      }
       case "custom":
         if (config.customCommand) {
           const parts = config.customCommand.split(" ");

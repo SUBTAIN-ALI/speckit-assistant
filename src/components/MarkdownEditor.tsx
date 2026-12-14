@@ -9,8 +9,8 @@ const TABS = [
   { phase: 'clarification', label: 'Clarification', file: 'clarification.md', defaultPath: (f: string) => `specs/${f}/clarification.md` },
   { phase: 'planning', label: 'Planning', file: 'plan.md', defaultPath: (f: string) => `specs/${f}/plan.md` },
   { phase: 'checklist', label: 'Checklist', file: 'checklist.md', defaultPath: (f: string) => `specs/${f}/checklist.md` },
-  { phase: 'analyze', label: 'Analysis', file: 'analysis.md', defaultPath: (f: string) => `specs/${f}/analysis.md` },
   { phase: 'tasks', label: 'Tasks', file: 'tasks.md', defaultPath: (f: string) => `specs/${f}/tasks.md` },
+  { phase: 'analyze', label: 'Analysis', file: 'analysis.md', defaultPath: (f: string) => `specs/${f}/analysis.md` },
 ] as const;
 
 type MarkdownEditorProps = {
@@ -207,8 +207,10 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
             // Dot classes
             let dotColor = 'bg-zinc-300 dark:bg-zinc-700';
             if (status === 'approved') dotColor = 'bg-emerald-500';
+            if (status === 'skipped') dotColor = 'bg-zinc-400 dark:bg-zinc-500';
             if (status === 'awaiting_review') dotColor = 'bg-amber-500';
             if (status === 'running') dotColor = 'bg-blue-500 animate-pulse';
+            if (status === 'failed') dotColor = 'bg-red-500';
 
             return (
               <button
@@ -393,7 +395,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
           )}
 
           {/* Editor Body */}
-          <div className="flex-1 flex overflow-hidden min-h-0">
+          <div className="flex-1 flex flex-col lg:flex-row overflow-hidden min-h-0">
             {/* Edit Panel */}
             {(mode === 'edit' || mode === 'split') && (
               <textarea

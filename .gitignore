@@ -1,5 +1,6 @@
 # Dependencies
 /node_modules
+/eps-mock/node_modules
 /.pnpm-store
 /jspm_packages
 
@@ -42,9 +43,22 @@ Thumbs.db
 .env.test.local
 .env.production.local
 
-# SpecKit Assistant Runtime & Local States
+# Spec Rabbit Runtime & Local States
 .specify/.runtime/
 .workspace-config.json
 .speckit-assistant-config.json
 tmp-test-workspace/
 tmp-api-test-workspace/
+
+# Meeting transcripts and requirements (speckit-assistant) — kept local
+.specify/meetings/
+
+# Monorepo package build outputs
+packages/*/dist/
+
+# Custom server build output
+dist/server/
+
+# Tauri build output
+src-tauri/target/
+src-tauri/resources/

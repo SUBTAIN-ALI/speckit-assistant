@@ -12,6 +12,7 @@ import dynamic from 'next/dynamic';
 import { FileTree, TreeNode } from './FileTree';
 import { MarkdownPreview } from './MarkdownPreview';
 import { fmtUSD, fmtTokens, fmtDuration } from '../lib/format';
+import { api } from '@/lib/apiClient';
 
 // Lazy-loaded so react-syntax-highlighter only ships when a code file is opened.
 const CodeViewer = dynamic(() => import('./CodeViewer').then((m) => m.CodeViewer), {
@@ -78,6 +79,7 @@ export const HumanReviewModal: React.FC<HumanReviewModalProps> = ({
   const getDeveloperStatus = (): 'idle' | 'running' | 'passed' | 'failed' => {
     if (!activePhaseState) return 'idle';
     if (activePhaseState.status === 'idle') return 'idle';
+    if (activePhaseState.status === 'failed') return 'failed';
     if (activePhaseState.status === 'running') {
       const hasGateStarted = activePhaseState.personas?.some(p => p.status !== 'idle');
       return hasGateStarted ? 'passed' : 'running';
@@ -93,7 +95,7 @@ export const HumanReviewModal: React.FC<HumanReviewModalProps> = ({
     setIsLoading(true);
     setError('');
 
-    fetch('/api/git?action=status')
+    api.fetch('/api/git?action=status')
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
         return res.json();
@@ -136,7 +138,7 @@ export const HumanReviewModal: React.FC<HumanReviewModalProps> = ({
     let isMounted = true;
     setFileDiff('Loading diff...');
 
-    fetch(`/api/git?action=diff&file=${encodeURIComponent(selectedFile)}`)
+    api.fetch(`/api/git?action=diff&file=${encodeURIComponent(selectedFile)}`)
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
         return res.json();
@@ -174,7 +176,7 @@ export const HumanReviewModal: React.FC<HumanReviewModalProps> = ({
 
     let isMounted = true;
     setTreeLoading(true);
-    fetch('/api/file/tree')
+    api.fetch('/api/file/tree')
       .then((res) => res.json())
       .then((data) => {
         if (!isMounted) return;
@@ -203,7 +205,7 @@ export const HumanReviewModal: React.FC<HumanReviewModalProps> = ({
     setViewMode('file');
     setMdRaw(false);
     setViewedLoading(true);
-    fetch(`/api/file?path=${encodeURIComponent(filePath)}`)
+    api.fetch(`/api/file?path=${encodeURIComponent(filePath)}`)
       .then((res) => res.json())
       .then((data) => {
         if (data.error) {
@@ -265,7 +267,7 @@ export const HumanReviewModal: React.FC<HumanReviewModalProps> = ({
   const costSource = costEntries.some(c => c.source === 'parsed') ? 'exact' : 'estimated';
 
   return (
-    <div className="fixed inset-0 bg-black/50 dark:bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 bg-black/50 dark:bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-2 md:p-4">
       {/* Modal Card */}
       <div className="bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 w-full h-[95vh] rounded-xl flex flex-col overflow-hidden shadow-2xl animate-in fade-in zoom-in duration-200">
 
@@ -356,7 +358,7 @@ export const HumanReviewModal: React.FC<HumanReviewModalProps> = ({
         <div className="flex-1 flex overflow-hidden min-h-0">
           
           {/* Left panel: Files & Git logs (Width: 320px) */}
-          <div className="w-80 border-r border-zinc-200 dark:border-zinc-800 flex flex-col bg-white dark:bg-zinc-950 shrink-0">
+          <div className="w-64 lg:w-80 border-r border-zinc-200 dark:border-zinc-800 flex flex-col bg-white dark:bg-zinc-950 shrink-0">
             {/* Tabs */}
             <div className="flex border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/20">
               <button
@@ -542,7 +544,7 @@ export const HumanReviewModal: React.FC<HumanReviewModalProps> = ({
           </div>
 
           {/* Right panel: Persona checks, Charts & Approval (Width: 360px) */}
-          <div className="w-96 border-l border-zinc-200 dark:border-zinc-800 flex flex-col bg-white dark:bg-zinc-950 shrink-0 overflow-y-auto">
+          <div className="w-72 lg:w-96 border-l border-zinc-200 dark:border-zinc-800 flex flex-col bg-white dark:bg-zinc-950 shrink-0 overflow-y-auto">
 
             {/* Gate Analytics */}
             <div className="p-5 border-b border-zinc-200 dark:border-zinc-800 space-y-4">
@@ -631,6 +633,8 @@ export const HumanReviewModal: React.FC<HumanReviewModalProps> = ({
                     statusIcon = <CheckCircle2 size={13} className="text-green-500 mt-0.5 shrink-0" />;
                   } else if (persona.status === 'failed') {
                     statusIcon = <ShieldAlert size={13} className="text-red-500 mt-0.5 shrink-0" />;
+                  } else if (persona.status === 'unavailable') {
+                    statusIcon = <AlertTriangle size={13} className="text-amber-500 mt-0.5 shrink-0" />;
                   } else if (persona.status === 'running') {
                     statusIcon = <Clock size={13} className="text-blue-400 animate-pulse mt-0.5 shrink-0" />;
                   }
@@ -644,10 +648,11 @@ export const HumanReviewModal: React.FC<HumanReviewModalProps> = ({
                           <span className={`text-[8px] font-bold px-1 rounded uppercase tracking-wider ${
                             persona.status === 'passed' ? 'bg-green-500/10 text-green-600 dark:text-green-400 border border-green-500/20' :
                             persona.status === 'failed' ? 'bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20' :
+                            persona.status === 'unavailable' ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20' :
                             persona.status === 'running' ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 animate-pulse' :
                             'bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-700'
                           }`}>
-                            {persona.status}
+                            {persona.status === 'unavailable' ? 'not installed' : persona.status}
                           </span>
                         </div>
                         <p className="text-[9px] text-zinc-500">{persona.desc}</p>

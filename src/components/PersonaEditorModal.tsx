@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { X, Save, Shield, Info } from 'lucide-react';
-import { PersonaConfig } from '../domain/models/types';
+import { AgentType, PersonaConfig } from '../domain/models/types';
 import { MODEL_GROUPS, MODEL_OPTIONS, DEFAULT_MODEL } from '../domain/models/modelOptions';
 
 type PersonaEditorModalProps = {
@@ -26,6 +26,7 @@ export const PersonaEditorModal: React.FC<PersonaEditorModalProps> = ({
   const [command, setCommand] = useState('');
   const [enabled, setEnabled] = useState(true);
   const [model, setModel] = useState(DEFAULT_MODEL);
+  const [agentType, setAgentType] = useState<AgentType | ''>('');
   const [description, setDescription] = useState('');
   const [systemPrompt, setSystemPrompt] = useState('');
   const [capabilitiesStr, setCapabilitiesStr] = useState('');
@@ -37,6 +38,7 @@ export const PersonaEditorModal: React.FC<PersonaEditorModalProps> = ({
       setCommand(persona.command || '');
       setEnabled(persona.enabled !== false);
       setModel(persona.model || DEFAULT_MODEL);
+      setAgentType(persona.agentType || '');
       setDescription(persona.description || '');
       setSystemPrompt(persona.systemPrompt || '');
       setCapabilitiesStr(Array.isArray(persona.capabilities) ? persona.capabilities.join('\n') : '');
@@ -62,6 +64,7 @@ export const PersonaEditorModal: React.FC<PersonaEditorModalProps> = ({
       command,
       enabled,
       model,
+      agentType: agentType || undefined,
       description,
       systemPrompt,
       capabilities,
@@ -102,7 +105,7 @@ export const PersonaEditorModal: React.FC<PersonaEditorModalProps> = ({
         <div className="flex-1 overflow-y-auto p-6 space-y-5">
 
           {/* Status & Basic settings */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label className={labelCls}>Persona Name</label>
               <input
@@ -112,6 +115,21 @@ export const PersonaEditorModal: React.FC<PersonaEditorModalProps> = ({
                 className={input}
                 placeholder="e.g. QA Agent"
               />
+            </div>
+            <div>
+              <label className={labelCls}>Agent CLI Override</label>
+              <select
+                value={agentType}
+                onChange={(e) => setAgentType(e.target.value as AgentType | '')}
+                className={input}
+              >
+                <option value="">Use active agent</option>
+                <option value="claude">Claude</option>
+                <option value="openai">Codex (OpenAI)</option>
+                <option value="gemini">Gemini</option>
+                <option value="copilot">Copilot</option>
+                <option value="custom">Custom</option>
+              </select>
             </div>
             <div>
               <label className={labelCls}>LLM Model</label>

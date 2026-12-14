@@ -4,6 +4,7 @@ import React, { useEffect, useRef } from 'react';
 import { Terminal as XTerm } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
+import { api } from '@/lib/apiClient';
 
 export const TerminalPanel: React.FC = () => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -37,7 +38,7 @@ export const TerminalPanel: React.FC = () => {
     // Keep the backend PTY sized to the visible terminal so line wrapping and
     // full-screen prompts (e.g. interactive agents) render correctly.
     const syncSize = () => {
-      fetch('/api/terminal/resize', {
+      api.fetch('/api/terminal/resize', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ cols: term.cols, rows: term.rows })
@@ -46,7 +47,7 @@ export const TerminalPanel: React.FC = () => {
     syncSize();
 
     // Connect to Server-Sent Events output stream
-    const eventSource = new EventSource('/api/terminal/stream');
+    const eventSource = api.subscribe('/api/terminal/stream');
     eventSource.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
@@ -60,7 +61,7 @@ export const TerminalPanel: React.FC = () => {
 
     // Forward terminal input to backend POST route
     const onDataDisposable = term.onData((data) => {
-      fetch('/api/terminal/input', {
+      api.fetch('/api/terminal/input', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: data })

@@ -1,5 +1,5 @@
 import { WorkspaceRepositoryPort } from '../../../domain/ports/out/WorkspaceRepositoryPort';
-import { WorkflowState, WorkflowPhase, PhaseState, FeatureWorkflow, PhaseStatus } from '../../../domain/models/types';
+import { WorkflowState, WorkflowPhase, PhaseState, FeatureWorkflow, PhaseStatus, UserExpertiseProfile } from '../../../domain/models/types';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -8,8 +8,8 @@ const FEATURE_PHASES: WorkflowPhase[] = [
   'clarification',
   'planning',
   'checklist',
-  'analyze',
   'tasks',
+  'analyze',
   'taskstoissues',
   'implementation'
 ];
@@ -60,8 +60,8 @@ export class FSWorkspaceRepository implements WorkspaceRepositoryPort {
         const fileMap: Array<{ file: string; phase: WorkflowPhase }> = [
           { file: 'spec.md', phase: 'specification' },
           { file: 'plan.md', phase: 'planning' },
-          { file: 'analysis.md', phase: 'analyze' },
-          { file: 'tasks.md', phase: 'tasks' }
+          { file: 'tasks.md', phase: 'tasks' },
+          { file: 'analysis.md', phase: 'analyze' }
         ];
 
         for (const { file, phase } of fileMap) {
@@ -122,11 +122,18 @@ export class FSWorkspaceRepository implements WorkspaceRepositoryPort {
           }
         }
 
-        // Reconcile clarification (clarification.md or clarify.md)
+        // Reconcile clarification. The clarify skill writes its Q&A into a
+        // "## Clarifications" section inside spec.md rather than producing its
+        // own file, so we detect completion by checking spec.md for that section.
+        // A standalone clarification.md / clarify.md is still supported as a
+        // fallback if a workspace does produce one.
         const clarifyPhase = feature.phases.find(p => p.phase === 'clarification')!;
         const clarifyPath1 = path.join(specsDir, feature.name, 'clarification.md');
         const clarifyPath2 = path.join(specsDir, feature.name, 'clarify.md');
         const finalClarifyPath = fs.existsSync(clarifyPath1) ? clarifyPath1 : (fs.existsSync(clarifyPath2) ? clarifyPath2 : null);
+        const specPath = path.join(specsDir, feature.name, 'spec.md');
+        const specHasClarifications = fs.existsSync(specPath) &&
+          /^##\s+Clarifications/m.test(fs.readFileSync(specPath, 'utf-8'));
 
         if (finalClarifyPath) {
           clarifyPhase.filePath = finalClarifyPath;
@@ -134,12 +141,15 @@ export class FSWorkspaceRepository implements WorkspaceRepositoryPort {
           if (clarifyPhase.status === 'idle') {
             clarifyPhase.status = 'awaiting_review';
           }
+        } else if (specHasClarifications) {
+          clarifyPhase.filePath = specPath;
+          clarifyPhase.content = null;
+          if (clarifyPhase.status === 'idle') {
+            clarifyPhase.status = 'awaiting_review';
+          }
         } else {
           clarifyPhase.filePath = null;
           clarifyPhase.content = null;
-          if (!this.isUserState(clarifyPhase.status)) {
-            clarifyPhase.status = 'idle';
-          }
         }
 
         // Implementation phase doesn't have its own file, but we can resolve its status.
@@ -188,6 +198,7 @@ export class FSWorkspaceRepository implements WorkspaceRepositoryPort {
     // We only save metadata (statuses and stale flag) to file to avoid writing bloated contents.
     // Content is read dynamically from disk during reconciliation anyway.
     const minimalState = {
+      ...(state.expertiseProfile ? { expertiseProfile: state.expertiseProfile } : {}),
       constitutionPhase: {
         phase: state.constitutionPhase.phase,
         status: state.constitutionPhase.status,
@@ -202,8 +213,18 @@ export class FSWorkspaceRepository implements WorkspaceRepositoryPort {
           stale: p.stale,
           // Persist the captured cost/usage of the last run for this phase.
           ...(p.cost ? { cost: p.cost } : {}),
-          // Persist the implementation review-gate persona statuses (and their cost).
-          ...(p.personas ? { personas: p.personas.map(ps => ({ id: ps.id, status: ps.status, ...(ps.cost ? { cost: ps.cost } : {}) })) } : {})
+          // Why a run that exited cleanly isn't done (and the question it stopped on).
+          ...(p.attention ? { attention: p.attention } : {}),
+          ...(p.quickBuild ? { quickBuild: true } : {}),
+          // Persist the implementation review-gate persona statuses (cost, the
+          // report the verdict came from, and why — e.g. not installed).
+          ...(p.personas ? { personas: p.personas.map(ps => ({
+            id: ps.id,
+            status: ps.status,
+            ...(ps.cost ? { cost: ps.cost } : {}),
+            ...(ps.reportPath ? { reportPath: ps.reportPath } : {}),
+            ...(ps.note ? { note: ps.note } : {}),
+          })) } : {})
         }))
       })),
       activeFeatureName: state.activeFeatureName
@@ -217,22 +238,26 @@ export class FSWorkspaceRepository implements WorkspaceRepositoryPort {
     if (!fs.existsSync(tasksPath)) {
       throw new Error(`Tasks file not found at ${tasksPath}`);
     }
-
-    const content = fs.readFileSync(tasksPath, 'utf-8');
-    const lines = content.split('\n');
-    if (lineIndex < 0 || lineIndex >= lines.length) {
-      throw new Error(`Line index ${lineIndex} out of range`);
-    }
-
-    lines[lineIndex] = lines[lineIndex].replace(
-      /^(\s*(?:[-*]|\d+\.)\s+\[)( |x|X)(\])/,
-      (_, pre, _c, post) => `${pre}${checked ? 'x' : ' '}${post}`
-    );
-
-    fs.writeFileSync(tasksPath, lines.join('\n'), 'utf-8');
-
-    // Return the updated state
+    await this.toggleCheckbox(workspacePath, tasksPath, lineIndex, checked);
     return this.getWorkflowState(workspacePath);
+  }
+
+  async toggleCheckbox(workspacePath: string, filePath: string, lineIndex: number, checked: boolean): Promise<void> {
+    const root = path.resolve(workspacePath);
+    const target = path.resolve(root, filePath);
+    if (!target.startsWith(root + path.sep) || !target.endsWith('.md')) {
+      throw new Error('Only Markdown files inside the project can be ticked.');
+    }
+    if (!fs.existsSync(target)) throw new Error(`File not found: ${path.relative(root, target)}`);
+
+    const lines = fs.readFileSync(target, 'utf-8').split('\n');
+    const checkbox = /^(\s*(?:[-*]|\d+\.)\s+\[)( |x|X)(\])/;
+    if (lineIndex < 0 || lineIndex >= lines.length || !checkbox.test(lines[lineIndex])) {
+      // Never edit some other line: the file changed since it was shown.
+      throw new Error('That checkbox has moved (the file changed). Reload the file and try again.');
+    }
+    lines[lineIndex] = lines[lineIndex].replace(checkbox, (_, pre, _c, post) => `${pre}${checked ? 'x' : ' '}${post}`);
+    fs.writeFileSync(target, lines.join('\n'), 'utf-8');
   }
 
   async createFeature(workspacePath: string, name: string): Promise<WorkflowState> {
@@ -290,6 +315,24 @@ export class FSWorkspaceRepository implements WorkspaceRepositoryPort {
     fs.writeFileSync(absolutePath, content, 'utf-8');
   }
 
+  async listDirectories(workspacePath: string, dirPath: string): Promise<string[]> {
+    const absolutePath = path.resolve(workspacePath, dirPath);
+    if (!this.isPathSafe(workspacePath, absolutePath)) {
+      throw new Error('Access denied: Path is outside the workspace directory.');
+    }
+    if (!fs.existsSync(absolutePath)) return [];
+    return fs.readdirSync(absolutePath, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name).sort();
+  }
+
+  async deleteDirectory(workspacePath: string, dirPath: string): Promise<void> {
+    const absolutePath = path.resolve(workspacePath, dirPath);
+    // Never the workspace root itself, only something inside it.
+    if (!this.isPathSafe(workspacePath, absolutePath) || absolutePath === path.resolve(workspacePath)) {
+      throw new Error('Access denied: Path is outside the workspace directory.');
+    }
+    fs.rmSync(absolutePath, { recursive: true, force: true });
+  }
+
   // Read all .md files (one level deep) from a directory, sorted by filename,
   // returning their absolute path and content.
   private readMarkdownDir(dir: string): { path: string; content: string }[] {
@@ -333,7 +376,7 @@ export class FSWorkspaceRepository implements WorkspaceRepositoryPort {
   }
 
   private isUserState(status: PhaseStatus): boolean {
-    return status === 'running' || status === 'approved';
+    return status === 'running' || status === 'approved' || status === 'skipped' || status === 'failed' || status === 'awaiting_review';
   }
 
   private loadStateFile(workspacePath: string): WorkflowState | null {
@@ -363,14 +406,23 @@ export class FSWorkspaceRepository implements WorkspaceRepositoryPort {
               filePath: null,
               content: null,
               ...(savedPhase?.cost ? { cost: savedPhase.cost } : {}),
+              ...(savedPhase?.attention?.message ? { attention: savedPhase.attention } : {}),
+              ...(savedPhase?.quickBuild ? { quickBuild: true } : {}),
               ...(Array.isArray(savedPhase?.personas)
-                ? { personas: savedPhase.personas.map((ps: any) => ({ id: ps.id, status: ps.status || 'idle', ...(ps.cost ? { cost: ps.cost } : {}) })) }
+                ? { personas: savedPhase.personas.map((ps: any) => ({
+                    id: ps.id,
+                    status: ps.status || 'idle',
+                    ...(ps.cost ? { cost: ps.cost } : {}),
+                    ...(typeof ps.reportPath === 'string' ? { reportPath: ps.reportPath } : {}),
+                    ...(ps.note ? { note: ps.note } : {}),
+                  })) }
                 : {})
             };
           })
         }));
       }
       state.activeFeatureName = data.activeFeatureName || null;
+      if (data.expertiseProfile) state.expertiseProfile = data.expertiseProfile as UserExpertiseProfile;
       return state;
     } catch {
       return null;
