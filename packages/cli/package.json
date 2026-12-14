@@ -1,0 +1,34 @@
+{
+  "name": "specrabbit",
+  "version": "0.1.7",
+  "description": "Connect your project to Spec Rabbit web — one command, browser opens automatically",
+  "main": "dist/index.js",
+  "bin": {
+    "specrabbit": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch"
+  },
+  "keywords": ["specrabbit", "spec-driven-development", "sdd", "cli"],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/specrabbit/specrabbit.git",
+    "directory": "packages/cli"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@speckit/protocol": "workspace:^",
+    "@types/ws": "^8.5.13",
+    "typescript": "^5.7.0"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    "dist"
+  ]
+}

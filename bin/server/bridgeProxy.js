@@ -28,10 +28,26 @@ function isSSE(pathname, method) {
         return true;
     return false;
 }
-/** Read the first connected agent's token. For MVP there's one agent. */
+/** Extract session ID from the sr-session cookie. */
+function getSessionFromCookie(req) {
+    const cookie = req.headers.cookie;
+    if (!cookie)
+        return null;
+    const match = cookie.match(/(?:^|;\s*)sr-session=([^;]+)/);
+    return match ? decodeURIComponent(match[1]) : null;
+}
+/** Read the first connected agent's token. Fallback for local (desktop) mode. */
 function getFirstAgentToken() {
     const all = (0, wsRelay_1.listAgents)();
     return all.length > 0 ? all[0].token : null;
+}
+/**
+ * Resolve the agent token for this request.
+ * Web mode: session ID from cookie (the CLI's session ID = the agent token).
+ * Local mode: first connected agent (desktop app, one agent per machine).
+ */
+function resolveAgentToken(req) {
+    return getSessionFromCookie(req) || getFirstAgentToken();
 }
 /** Collect the full request body as a string. */
 function readBody(req) {
@@ -43,7 +59,10 @@ function readBody(req) {
     });
 }
 async function bridgeProxy(req, res, parsedUrl) {
-    const token = getFirstAgentToken();
+    // Requests from the bridge agent itself must not be re-proxied (circular).
+    if (req.headers["x-bridge-origin"] === "agent")
+        return false;
+    const token = resolveAgentToken(req);
     if (!token)
         return false; // No agent → fall through to local Next.js
     const pathname = parsedUrl.pathname || "/";

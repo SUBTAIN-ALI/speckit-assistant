@@ -1,14 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ZOOM_CALLBACK_PATH } from './domain/models/credentials';
 
-// The API is a local control plane (it spawns agent CLIs and reads stored API
-// keys / Zoom tokens), so only requests addressed to a loopback host are served.
-// Binding to 127.0.0.1 keeps the network out; the Host check additionally
-// blocks DNS-rebinding attacks, and the Origin check blocks cross-site requests
-// from web pages open in the user's browser.
-// SPECKIT_ALLOWED_HOSTS (comma-separated hostnames) is an explicit opt-out for
-// setups like dev containers.
+// Dual-mode middleware:
+//
+// LOCAL mode (desktop app): Only loopback hosts are accepted. The API is a
+// local control plane that spawns agent CLIs and reads stored API keys.
+//
+// RELAY mode (web app): The app is hosted on SPECKIT_RELAY_HOST (e.g.
+// specrabbit.app). API calls from the browser are forwarded through the
+// WebSocket bridge to the user's local agent — no local secrets are exposed.
+// The session ID in a cookie routes to the correct agent.
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+
+// When set, this host (and loopback) are accepted. API requests from this host
+// are forwarded to the user's local agent via the WebSocket relay.
+const RELAY_HOST = process.env.SPECKIT_RELAY_HOST?.trim().toLowerCase() || '';
 
 export function hostnameOf(hostHeader: string | null): string {
   if (!hostHeader) return '';
@@ -20,6 +26,7 @@ export function hostnameOf(hostHeader: string | null): string {
 export function isAllowedHost(hostHeader: string | null, extra = process.env.SPECKIT_ALLOWED_HOSTS): boolean {
   const name = hostnameOf(hostHeader);
   if (LOOPBACK_HOSTS.has(name)) return true;
+  if (RELAY_HOST && name === RELAY_HOST) return true;
   const allowed = (extra ?? '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
   return allowed.includes(name);
 }
@@ -32,6 +39,8 @@ export function isAllowedOrigin(method: string, origin: string | null, extra = p
   if (!origin) return true; // non-browser clients (CLI, tests) send no Origin
   if (origin === 'null') return false;
   try {
+    const originHost = hostnameOf(new URL(origin).host);
+    if (RELAY_HOST && originHost === RELAY_HOST) return true;
     return isAllowedHost(new URL(origin).host, extra);
   } catch {
     return false;
@@ -66,8 +75,28 @@ export function isPublicRoute(method: string, pathname: string): boolean {
 }
 
 export function middleware(req: NextRequest) {
-  const isApi = req.nextUrl.pathname.startsWith('/api/');
-  if (isPublicRoute(req.method, req.nextUrl.pathname)) return NextResponse.next();
+  const { pathname } = req.nextUrl;
+  const isApi = pathname.startsWith('/api/');
+
+  if (isPublicRoute(req.method, pathname)) return NextResponse.next();
+
+  // Session page: /s/:sessionId — set session cookie and rewrite to main app
+  const sessionMatch = pathname.match(/^\/s\/([A-Za-z0-9_-]{6,32})$/);
+  if (sessionMatch && RELAY_HOST) {
+    const sessionId = sessionMatch[1];
+    const url = new URL('/', req.url);
+    url.searchParams.set('session', sessionId);
+    const res = NextResponse.rewrite(url);
+    res.cookies.set('sr-session', sessionId, {
+      path: '/',
+      httpOnly: false,
+      sameSite: 'lax',
+      secure: req.nextUrl.protocol === 'https:',
+      maxAge: 60 * 60 * 24 * 30, // 30 days
+    });
+    return res;
+  }
+
   if (!isAllowedHost(req.headers.get('host'))) {
     return isApi ? NextResponse.json({ error: 'Forbidden host' }, { status: 403 }) : forbiddenHostPage(req);
   }

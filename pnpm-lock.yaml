@@ -167,6 +167,22 @@ importers:
         specifier: ^5.7.0
         version: 5.9.3
 
+  packages/cli:
+    dependencies:
+      ws:
+        specifier: ^8.18.0
+        version: 8.22.0
+    devDependencies:
+      '@speckit/protocol':
+        specifier: workspace:^
+        version: link:../protocol
+      '@types/ws':
+        specifier: ^8.5.13
+        version: 8.18.2
+      typescript:
+        specifier: ^5.7.0
+        version: 5.9.3
+
   packages/protocol: {}
 
 packages:

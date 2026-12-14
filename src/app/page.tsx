@@ -67,8 +67,17 @@ import { useMediaQuery } from './hooks/useMediaQuery';
 import { useWorkflowState } from './hooks/useWorkflowState';
 import { usePhaseRunner } from './hooks/usePhaseRunner';
 import { useConfigStore } from './hooks/useConfigStore';
+import SessionGate from '@/components/SessionGate';
 
-export default function Dashboard() {
+export default function Page() {
+  return (
+    <SessionGate>
+      <Dashboard />
+    </SessionGate>
+  );
+}
+
+function Dashboard() {
   const agentConsoleRef = React.useRef<AgentConsoleHandle | null>(null);
 
   const [viewMode, setViewMode] = useState<'kanban' | 'dag' | 'executions'>('kanban');

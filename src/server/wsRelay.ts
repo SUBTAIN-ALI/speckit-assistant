@@ -46,15 +46,20 @@ interface AgentConnection {
 const g = globalThis as unknown as { __speckitAgents?: Map<string, AgentConnection> };
 const agents: Map<string, AgentConnection> = (g.__speckitAgents ??= new Map());
 
-/** Look up a connected agent by its auth token. */
+/** Look up a connected agent by its token (which is the session ID in web mode). */
 export function getAgent(token: string): AgentConnection | undefined {
   return agents.get(token);
 }
 
-/** Check if an agent with this token is connected. */
+/** Check if an agent with this token/session ID is connected. */
 export function isAgentConnected(token: string): boolean {
   const agent = agents.get(token);
   return !!agent && agent.ws.readyState === WebSocket.OPEN;
+}
+
+/** Check if a session ID has a connected agent (alias for route handlers). */
+export function isSessionConnected(sessionId: string): boolean {
+  return isAgentConnected(sessionId);
 }
 
 /** List all connected agents (for debugging/admin). */

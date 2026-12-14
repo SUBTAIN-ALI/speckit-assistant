@@ -8,5 +8,14 @@
     "build": "tsc",
     "dev": "tsc --watch"
   },
-  "license": "MIT"
+  "keywords": ["speckit", "specrabbit", "protocol", "bridge"],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/specrabbit/specrabbit.git",
+    "directory": "packages/protocol"
+  },
+  "files": [
+    "dist"
+  ]
 }

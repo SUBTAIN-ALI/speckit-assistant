@@ -10,6 +10,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getAgent = getAgent;
 exports.isAgentConnected = isAgentConnected;
+exports.isSessionConnected = isSessionConnected;
 exports.listAgents = listAgents;
 exports.sendRequest = sendRequest;
 exports.sendStreamRequest = sendStreamRequest;
@@ -20,14 +21,18 @@ const ws_1 = require("ws");
 // (dist/server/wsRelay.js) and Next.js API routes (webpack-bundled).
 const g = globalThis;
 const agents = (g.__speckitAgents ??= new Map());
-/** Look up a connected agent by its auth token. */
+/** Look up a connected agent by its token (which is the session ID in web mode). */
 function getAgent(token) {
     return agents.get(token);
 }
-/** Check if an agent with this token is connected. */
+/** Check if an agent with this token/session ID is connected. */
 function isAgentConnected(token) {
     const agent = agents.get(token);
     return !!agent && agent.ws.readyState === ws_1.WebSocket.OPEN;
+}
+/** Check if a session ID has a connected agent (alias for route handlers). */
+function isSessionConnected(sessionId) {
+    return isAgentConnected(sessionId);
 }
 /** List all connected agents (for debugging/admin). */
 function listAgents() {
