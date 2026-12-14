@@ -1,10 +1,11 @@
 {
   "name": "specrabbit",
-  "version": "0.1.7",
-  "description": "Connect your project to Spec Rabbit web — one command, browser opens automatically",
+  "version": "0.2.1",
+  "description": "Spec Rabbit — Spec-Driven Development tool. Run locally, open in browser.",
   "main": "dist/index.js",
   "bin": {
-    "specrabbit": "./dist/index.js"
+    "specrabbit": "./dist/index.js",
+    "specify": "./dist/index.js"
   },
   "scripts": {
     "build": "tsc",

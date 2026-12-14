@@ -4,24 +4,37 @@ import * as path from "path";
 import { generateSessionId } from "./session";
 import { startBridge } from "./bridge";
 import { startLocalServer, connectToRunningServer } from "./server";
-import { openBrowser } from "./open";
+import { openBrowser, openAppMode } from "./open";
+import { startServer, stopServer, downloadApp, getStatus, readConfig } from "./daemon";
 
-const VERSION = "0.1.7";
+const VERSION = "0.2.1";
 const DEFAULT_HOST = "https://specrabbit.app";
 
 function usage() {
   console.log(`
-  specrabbit connect — Connect your project to Spec Rabbit web
+  Spec Rabbit CLI v${VERSION}
 
   Usage:
-    specrabbit connect [options]
+    specrabbit <command> [options]
 
-  Options:
+  Commands:
+    start             Start Spec Rabbit locally (opens in browser)
+    stop              Stop the background server
+    update            Download or update the app bundle
+    status            Show server status
+    connect [options] Connect a project to a remote Spec Rabbit instance
+
+  Start Options:
+    --no-open         Don't auto-open browser
+
+  Connect Options:
     --host <url>      Web app URL (default: ${DEFAULT_HOST})
     --relay <url>     Relay WebSocket URL (default: derived from host)
     --port <number>   Connect to an already-running local server on this port
     --no-open         Don't auto-open browser
     --workspace, -w   Project directory (default: current directory)
+
+  Global Options:
     --help, -h        Show this help
     --version, -v     Show version
 `);
@@ -29,18 +42,18 @@ function usage() {
 
 function parseArgs(argv: string[]) {
   const args: Record<string, string | boolean> = {};
+  let command = "";
   for (let i = 2; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === "connect") continue;
+    if (!command && !arg.startsWith("-")) {
+      command = arg;
+      continue;
+    }
     if (arg === "--help" || arg === "-h") {
-      usage();
-      process.exit(0);
-    }
-    if (arg === "--version" || arg === "-v") {
-      console.log(VERSION);
-      process.exit(0);
-    }
-    if (arg === "--no-open") {
+      args.help = true;
+    } else if (arg === "--version" || arg === "-v") {
+      args.version = true;
+    } else if (arg === "--no-open") {
       args.noOpen = true;
     } else if (arg === "--host" && argv[i + 1]) {
       args.host = argv[++i];
@@ -52,11 +65,90 @@ function parseArgs(argv: string[]) {
       args.workspace = argv[++i];
     }
   }
+  args._command = command;
   return args;
 }
 
-async function main() {
-  const args = parseArgs(process.argv);
+async function cmdStart(args: Record<string, string | boolean>) {
+  console.log();
+  console.log(`  Spec Rabbit v${VERSION}`);
+  console.log();
+
+  const status = getStatus();
+  if (status.running && status.port) {
+    const url = `http://localhost:${status.port}`;
+    console.log(`  ✓ Already running on port ${status.port} (PID ${status.pid})`);
+    console.log(`  ${url}`);
+    console.log();
+    if (!args.noOpen) openBrowser(url);
+    return;
+  }
+
+  try {
+    const result = await startServer();
+    console.log(`  ✓ Server running on port ${result.port} (PID ${result.pid})`);
+    console.log(`  ${result.url}`);
+    console.log();
+    if (!args.noOpen) {
+      console.log(`  Opening app...`);
+      openBrowser(result.url);
+    }
+    console.log();
+    console.log(`  Stop with: specrabbit stop`);
+    console.log();
+  } catch (err: any) {
+    console.error(`  ✗ ${err.message}`);
+    process.exit(1);
+  }
+}
+
+async function cmdStop() {
+  console.log();
+  const stopped = await stopServer();
+  if (stopped) {
+    console.log(`  ✓ Spec Rabbit server stopped`);
+  } else {
+    console.log(`  No running server found`);
+  }
+  console.log();
+}
+
+async function cmdUpdate() {
+  console.log();
+  console.log(`  Spec Rabbit v${VERSION}`);
+  console.log();
+  try {
+    await downloadApp();
+    console.log(`  Restart with: specrabbit stop && specrabbit start`);
+    console.log();
+  } catch (err: any) {
+    console.error(`  ✗ ${err.message}`);
+    process.exit(1);
+  }
+}
+
+function cmdStatus() {
+  console.log();
+  const status = getStatus();
+  console.log(`  Spec Rabbit CLI v${VERSION}`);
+  console.log();
+  if (status.running) {
+    console.log(`  Server:  running`);
+    console.log(`  PID:     ${status.pid}`);
+    console.log(`  Port:    ${status.port}`);
+    console.log(`  URL:     http://localhost:${status.port}`);
+  } else {
+    console.log(`  Server:  stopped`);
+  }
+  if (status.version) {
+    console.log(`  App:     ${status.version}`);
+  } else {
+    console.log(`  App:     not downloaded`);
+  }
+  console.log();
+}
+
+async function cmdConnect(args: Record<string, string | boolean>) {
   const hostUrl = (args.host as string) || DEFAULT_HOST;
   const noOpen = !!args.noOpen;
   const workspacePath = path.resolve((args.workspace as string) || process.cwd());
@@ -66,7 +158,6 @@ async function main() {
   console.log(`  Spec Rabbit v${VERSION}`);
   console.log(`  Project: ${workspacePath}`);
 
-  // Extract the hostname from the host URL for SPECKIT_RELAY_HOST
   const relayHostname = new URL(hostUrl).hostname;
   const explicitPort = args.port ? parseInt(args.port as string, 10) : null;
   const isRemoteHost = args.host && hostUrl !== DEFAULT_HOST;
@@ -87,7 +178,6 @@ async function main() {
       process.exit(1);
     }
   } else if (isRemoteHost) {
-    // Remote host mode: try local server first, fall back to proxying through the remote host
     let foundLocal = false;
     try {
       const server = await startLocalServer(workspacePath, relayHostname);
@@ -101,7 +191,6 @@ async function main() {
         serverProcess = server.process;
         foundLocal = true;
       } catch {
-        // No local server — proxy API requests to the remote host directly
         proxyBase = hostUrl;
       }
     }
@@ -135,7 +224,6 @@ async function main() {
   console.log(`  Connecting to relay...`);
   console.log();
 
-  // When proxying to a local server, use its relay; otherwise derive from the host URL.
   const isLocalProxy = proxyBase.startsWith("http://127.0.0.1") || proxyBase.startsWith("http://localhost");
   const relaySource = isLocalProxy ? proxyBase : hostUrl;
   const sessionUrl = `${isLocalProxy ? proxyBase : hostUrl}/s/${sessionId}`;
@@ -178,6 +266,42 @@ async function main() {
 
   process.on("SIGINT", cleanup);
   process.on("SIGTERM", cleanup);
+}
+
+async function main() {
+  const args = parseArgs(process.argv);
+
+  if (args.version) {
+    console.log(VERSION);
+    process.exit(0);
+  }
+
+  if (args.help || !args._command) {
+    usage();
+    process.exit(0);
+  }
+
+  switch (args._command) {
+    case "start":
+      await cmdStart(args);
+      break;
+    case "stop":
+      await cmdStop();
+      break;
+    case "update":
+      await cmdUpdate();
+      break;
+    case "status":
+      cmdStatus();
+      break;
+    case "connect":
+      await cmdConnect(args);
+      break;
+    default:
+      console.error(`  Unknown command: ${args._command}`);
+      console.error(`  Run "specrabbit --help" for usage.`);
+      process.exit(1);
+  }
 }
 
 main().catch((err) => {
