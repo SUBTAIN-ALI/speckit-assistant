@@ -299,14 +299,19 @@ export class ProcessAgentRunner implements AgentRunnerPort {
       const ptyFile = isWin
         ? process.env.COMSPEC || "cmd.exe"
         : process.env.SHELL || "/bin/bash";
+      const shellCmd = [cmd, ...args]
+        .map((a) => `'${a.replace(/'/g, "'\\''")}'`)
+        .join(" ");
+      // Non-interactive runs that don't feed stdin explicitly redirect from
+      // /dev/null so CLIs like `codex exec` (which reads additional context
+      // from stdin) get immediate EOF instead of hanging on the open PTY.
+      const needsStdinClose = !opts.interactive && stdin === undefined;
       const ptyArgs = isWin
         ? ["/c", [cmd, ...args].join(" ")]
         : [
             "-l",
             "-c",
-            [cmd, ...args]
-              .map((a) => `'${a.replace(/'/g, "'\\''")}'`)
-              .join(" "),
+            needsStdinClose ? `${shellCmd} < /dev/null` : shellCmd,
           ];
 
       const child = loadPty().spawn(ptyFile, ptyArgs, {
