@@ -1,6 +1,6 @@
 {
   "name": "specrabbit",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "description": "Spec Rabbit — Spec-Driven Development tool. Run locally, open in browser.",
   "main": "dist/index.js",
   "bin": {
