@@ -12,6 +12,8 @@ import { getWorkspacePath } from './primary/api/utils';
 import { activeAgent, toAgentConfig, DEFAULT_AGENTS } from '../domain/models/agents';
 import { AgentConfig } from '../domain/models/types';
 import { ProcessAgentRunner, AgentEnvProvider } from './secondary/agent/ProcessAgentRunner';
+import { FSPhaseContextResolver } from './secondary/prompt/FSPhaseContextResolver';
+import { CompositePromptStrategy } from './secondary/prompt/CompositePromptStrategy';
 import { ZOOM_TOKEN_ENV } from '../domain/models/mcp';
 import { LLM_ENV_VARS } from '../domain/models/credentials';
 
@@ -34,7 +36,8 @@ const globalForChatbot = globalThis as unknown as {
 };
 const chatbotSessions = globalForChatbot.speckitChatbotSessions ??= new Map();
 const mainAgentSessions = globalForChatbot.speckitAgentSessions;
-const chatbotAgentRunnerProcess = new ProcessAgentRunner(envProvider, chatbotSessions);
+const chatbotPromptStrategy = new CompositePromptStrategy(new FSPhaseContextResolver());
+const chatbotAgentRunnerProcess = new ProcessAgentRunner(chatbotPromptStrategy, envProvider, chatbotSessions);
 
 class SpecRabbitChatbotHost implements ChatbotHostPort {
   getWorkspacePath(): string {

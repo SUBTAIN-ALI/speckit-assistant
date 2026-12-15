@@ -1,5 +1,7 @@
 import { FSWorkspaceRepository } from './secondary/fs/FSWorkspaceRepository';
 import { ProcessAgentRunner } from './secondary/agent/ProcessAgentRunner';
+import { FSPhaseContextResolver } from './secondary/prompt/FSPhaseContextResolver';
+import { CompositePromptStrategy } from './secondary/prompt/CompositePromptStrategy';
 import { FSAgentRepository } from './secondary/fs/FSAgentRepository';
 import { FSMcpConfig } from './secondary/fs/FSMcpConfig';
 import { FSSpecAgentRepository } from './secondary/fs/FSSpecAgentRepository';
@@ -41,7 +43,9 @@ export const zoomAuth = new ZoomAuth(credentialStore);
 // current code — caching the runner itself kept running stale code after edits.
 const globalForAgents = globalThis as unknown as { speckitAgentSessions?: Map<string, any> };
 const agentSessions = globalForAgents.speckitAgentSessions ??= new Map();
-const agentRunner = new ProcessAgentRunner(async (): Promise<Record<string, string>> => {
+const phaseContextResolver = new FSPhaseContextResolver();
+const phasePromptStrategy = new CompositePromptStrategy(phaseContextResolver);
+const agentRunner = new ProcessAgentRunner(phasePromptStrategy, async (): Promise<Record<string, string>> => {
   const env: Record<string, string> = {};
   try { env[ZOOM_TOKEN_ENV] = await zoomAuth.getAccessToken(); } catch { /* Zoom not connected */ }
   try {

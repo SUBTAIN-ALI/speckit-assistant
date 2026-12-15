@@ -1,4 +1,5 @@
 import { AgentCommand, AgentRunnerPort } from "../../../domain/ports/out/AgentRunnerPort";
+import { PhasePromptPort } from "../../../domain/ports/out/PhasePromptPort";
 import {
   WorkflowPhase,
   AgentConfig,
@@ -6,6 +7,7 @@ import {
   PersonaId,
   CostMetadata,
 } from "../../../domain/models/types";
+import { PHASE_CONTRACTS } from "../../../domain/models/PhaseContract";
 import { DevOpsAgent } from "../../../domain/models/devopsAgents";
 import type * as pty from "node-pty";
 import { loadPty } from "../pty/ptyLoader";
@@ -13,18 +15,6 @@ import { meter } from "../../../domain/services/CostMeter";
 import { ClaudeStreamRenderer, costFromResult } from "./claudeStream";
 import * as fs from "fs";
 import * as path from "path";
-
-const PHASE_COMMANDS: Record<WorkflowPhase, string> = {
-  constitution: "/speckit.constitution",
-  specification: "/speckit.specify",
-  clarification: "/speckit.clarify",
-  planning: "/speckit.plan",
-  checklist: "/speckit.checklist",
-  analyze: "/speckit.analyze",
-  tasks: "/speckit.tasks",
-  taskstoissues: "/speckit.taskstoissues",
-  implementation: "/speckit.implement",
-};
 
 // Extra environment for every agent run, e.g. a fresh Zoom MCP access token
 // referenced as ${ZOOM_MEETINGS_MCP_ACCESS_TOKEN} by MCP server headers.
@@ -52,6 +42,7 @@ export class ProcessAgentRunner implements AgentRunnerPort {
   // activeProcesses: the live sessions. Pass a shared map to keep them across
   // a fresh runner (e.g. `next dev` reloading this module with new code).
   constructor(
+    private phasePrompt: PhasePromptPort,
     private envProvider?: AgentEnvProvider,
     private activeProcesses = new Map<string, pty.IPty>()
   ) {}
@@ -142,21 +133,18 @@ export class ProcessAgentRunner implements AgentRunnerPort {
     onCost?: (cost: CostMetadata) => void,
     options?: { instruction?: string },
   ): Promise<number> {
-    const specArg =
-      phase !== "constitution" && featureName ? `specs/${featureName}` : null;
-    const slashCmd = options?.instruction?.trim()
-      || `${speckitInvocation(workspacePath, PHASE_COMMANDS[phase])}${specArg ? ` ${specArg}` : ""}`;
+    const contract = PHASE_CONTRACTS[phase];
 
-    const context = userPrompt?.trim();
-    const fullPrompt = context ? `${context}\n\n${slashCmd}` : slashCmd;
+    // An explicit instruction (e.g. quick build) bypasses the prompt strategy.
+    const fullPrompt = options?.instruction?.trim()
+      || await this.phasePrompt.generatePrompt(
+        workspacePath, phase, featureName, agentConfig, userPrompt?.trim());
 
     return this.spawnAgent({
       workspacePath,
       procKey: this.phaseKey(featureName, phase),
       feature: phase !== "constitution" ? featureName : null,
-      // Clarify is a Q&A with the user (answered via the terminal); every other
-      // phase is a one-shot task and must exit when done.
-      interactive: phase === "clarification",
+      interactive: contract.interactive,
       doneTag: phase,
       agentConfig,
       fullPrompt,
