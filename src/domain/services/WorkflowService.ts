@@ -62,6 +62,15 @@ const PHASE_LABELS: Partial<Record<WorkflowPhase, string>> = {
   implementation: 'Implementation',
 };
 
+// Phases that must produce a deliverable file to be considered successful.
+// Phases not listed here (clarification, analyze, taskstoissues, implementation)
+// either persist output differently or don't produce a single canonical file.
+const PHASE_DELIVERABLES: Partial<Record<WorkflowPhase, string>> = {
+  specification: 'spec.md',
+  planning: 'plan.md',
+  tasks: 'tasks.md',
+};
+
 export class WorkflowService implements WorkflowUseCases {
   constructor(
     private workspaceRepo: WorkspaceRepositoryPort,
@@ -256,6 +265,24 @@ export class WorkflowService implements WorkflowUseCases {
         this.setPhaseStatus(freshState, phase, targetFeature, 'running');
         await this.workspaceRepo.saveWorkflowState(workspacePath, freshState);
         return this.runImplementationGate(workspacePath, targetFeature, agentConfig, personas!, onData);
+      }
+
+      // Guard: file-producing phases must actually write their deliverable.
+      // An agent that doesn't understand the slash command (e.g. Claude CLI
+      // without the SpecKit extension) can exit 0 without writing anything.
+      if (targetFeature && !(await this.phaseDeliverableExists(workspacePath, phase, targetFeature))) {
+        const label = PHASE_LABELS[phase] ?? phase;
+        const file = PHASE_DELIVERABLES[phase] ?? (phase === 'checklist' ? 'checklist(s)' : null);
+        this.setPhaseStatus(freshState, phase, targetFeature, 'failed');
+        const failedPhase = this.findPhase(freshState, phase, targetFeature);
+        if (failedPhase) {
+          failedPhase.attention = {
+            message: `${label} finished but did not produce ${file ?? 'its expected output'}. `
+              + `The agent may not support the required slash command. Check the console output above and retry.`,
+          };
+        }
+        await this.workspaceRepo.saveWorkflowState(workspacePath, freshState);
+        return freshState;
       }
 
       this.setPhaseStatus(freshState, phase, targetFeature, 'awaiting_review');
@@ -689,6 +716,21 @@ export class WorkflowService implements WorkflowUseCases {
     const state = await this.workspaceRepo.getWorkflowState(workspacePath);
     const targetFeature = featureName || state.activeFeatureName;
 
+    // Block approval when the phase's deliverable file is missing or empty.
+    if (targetFeature && !(await this.phaseDeliverableExists(workspacePath, phase, targetFeature))) {
+      const label = PHASE_LABELS[phase] ?? phase;
+      const file = PHASE_DELIVERABLES[phase] ?? (phase === 'checklist' ? 'checklist(s)' : null);
+      const ps = this.findPhase(state, phase, targetFeature);
+      if (ps) {
+        ps.status = 'failed';
+        ps.attention = {
+          message: `Cannot approve ${label}: ${file ?? 'expected output'} is missing or empty. Run the phase first.`,
+        };
+      }
+      await this.workspaceRepo.saveWorkflowState(workspacePath, state);
+      return state;
+    }
+
     const ps = this.findPhase(state, phase, targetFeature);
     if (ps) {
       ps.status = 'approved';
@@ -897,6 +939,27 @@ export class WorkflowService implements WorkflowUseCases {
     const feature = state.features.find(f => f.name === featureName);
     if (!feature) return null;
     return feature.phases.find(p => p.phase === phase) || null;
+  }
+
+  // Returns the expected deliverable file for a phase, or null if the phase
+  // doesn't produce a single canonical file (e.g. clarification, implementation).
+  // For checklist, checks for either checklist.md or a checklists/ directory.
+  private async phaseDeliverableExists(
+    workspacePath: string, phase: WorkflowPhase, featureName: string | null
+  ): Promise<boolean> {
+    if (!featureName) return true;
+    const file = PHASE_DELIVERABLES[phase];
+    if (file) {
+      const content = await this.workspaceRepo.readFile(workspacePath, `specs/${featureName}/${file}`);
+      return content.trim().length > 0;
+    }
+    if (phase === 'checklist') {
+      const single = await this.workspaceRepo.readFile(workspacePath, `specs/${featureName}/checklist.md`);
+      if (single.trim()) return true;
+      const dirs = await this.workspaceRepo.listDirectories(workspacePath, `specs/${featureName}`);
+      return dirs.includes('checklists') || dirs.includes('checklist');
+    }
+    return true;
   }
 
   private setPhaseStatus(state: WorkflowState, phase: WorkflowPhase, featureName: string | null, status: any) {
