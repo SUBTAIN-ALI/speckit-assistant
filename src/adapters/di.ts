@@ -20,6 +20,7 @@ import { MeetingImportService } from '../domain/services/MeetingImportService';
 import { FeatureCreationService } from '../domain/services/FeatureCreationService';
 import { MeetingAgentRunner } from '../domain/services/MeetingAgentRunner';
 import { ZOOM_TOKEN_ENV } from '../domain/models/mcp';
+import { LLM_ENV_VARS } from '../domain/models/credentials';
 import { ProcessPreviewRunner } from './secondary/preview/ProcessPreviewRunner';
 import { PreviewService } from '../domain/services/PreviewService';
 import { ChatService } from '../domain/services/chat/ChatService';
@@ -41,11 +42,14 @@ export const zoomAuth = new ZoomAuth(credentialStore);
 const globalForAgents = globalThis as unknown as { speckitAgentSessions?: Map<string, any> };
 const agentSessions = globalForAgents.speckitAgentSessions ??= new Map();
 const agentRunner = new ProcessAgentRunner(async (): Promise<Record<string, string>> => {
+  const env: Record<string, string> = {};
+  try { env[ZOOM_TOKEN_ENV] = await zoomAuth.getAccessToken(); } catch { /* Zoom not connected */ }
   try {
-    return { [ZOOM_TOKEN_ENV]: await zoomAuth.getAccessToken() };
-  } catch {
-    return {}; // Zoom not connected
-  }
+    const { provider, apiKey } = await integrationsService.resolveKey();
+    const envVar = LLM_ENV_VARS[provider]?.[0];
+    if (envVar && apiKey) env[envVar] = apiKey;
+  } catch { /* no key configured */ }
+  return env;
 }, agentSessions);
 
 export const executionHistory = new FSExecutionHistory();

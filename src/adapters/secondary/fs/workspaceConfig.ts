@@ -51,7 +51,9 @@ export function describeWorkspace(workspacePath: string): WorkspaceInfo {
     path: workspacePath,
     name: path.basename(workspacePath) || workspacePath,
     exists,
-    specKit: exists && isDirectory(path.join(workspacePath, '.specify')),
+    specKit: exists && isDirectory(path.join(workspacePath, '.specify')) &&
+      (isDirectory(path.join(workspacePath, '.specify', 'templates')) ||
+       isDirectory(path.join(workspacePath, '.specify', 'scripts'))),
   };
 }
 
@@ -103,7 +105,8 @@ export function listFolders(dir: string): FolderListing {
     .slice(0, MAX_FOLDERS)
     .map(name => {
       const p = path.join(resolved, name);
-      return { name, path: p, specKit: isDirectory(path.join(p, '.specify')) };
+      return { name, path: p, specKit: isDirectory(path.join(p, '.specify')) &&
+        (isDirectory(path.join(p, '.specify', 'templates')) || isDirectory(path.join(p, '.specify', 'scripts'))) };
     });
   const parent = path.dirname(resolved);
   const home = os.homedir();
@@ -116,7 +119,8 @@ export function listFolders(dir: string): FolderListing {
   return {
     path: resolved,
     parent: parent === resolved ? null : parent,
-    specKit: isDirectory(path.join(resolved, '.specify')),
+    specKit: isDirectory(path.join(resolved, '.specify')) &&
+      (isDirectory(path.join(resolved, '.specify', 'templates')) || isDirectory(path.join(resolved, '.specify', 'scripts'))),
     folders,
     places,
   };

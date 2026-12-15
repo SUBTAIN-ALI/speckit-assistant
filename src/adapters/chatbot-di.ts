@@ -13,14 +13,19 @@ import { activeAgent, toAgentConfig, DEFAULT_AGENTS } from '../domain/models/age
 import { AgentConfig } from '../domain/models/types';
 import { ProcessAgentRunner, AgentEnvProvider } from './secondary/agent/ProcessAgentRunner';
 import { ZOOM_TOKEN_ENV } from '../domain/models/mcp';
+import { LLM_ENV_VARS } from '../domain/models/credentials';
 
 const envProvider: AgentEnvProvider = async (): Promise<Record<string, string>> => {
+  const env: Record<string, string> = {};
   try {
-    const token = await zoomAuth.getAccessToken();
-    return { [ZOOM_TOKEN_ENV]: token };
-  } catch {
-    return {};
-  }
+    env[ZOOM_TOKEN_ENV] = await zoomAuth.getAccessToken();
+  } catch { /* Zoom not connected */ }
+  try {
+    const { provider, apiKey } = await integrationsService.resolveKey();
+    const envVar = LLM_ENV_VARS[provider]?.[0];
+    if (envVar && apiKey) env[envVar] = apiKey;
+  } catch { /* no key configured */ }
+  return env;
 };
 
 const globalForChatbot = globalThis as unknown as {
@@ -91,7 +96,7 @@ class SpecRabbitChatbotHost implements ChatbotHostPort {
         }
 
         // Codex with --json outputs newline-delimited JSON events.
-        // Extract only the text content from agent_message items.
+        // Under a PTY, codex may fall back to plain text — detect and handle both.
         if (isJsonAgent) {
           jsonBuf += text;
           const jsonLines = jsonBuf.split('\n');
@@ -99,16 +104,20 @@ class SpecRabbitChatbotHost implements ChatbotHostPort {
 
           for (const jl of jsonLines) {
             const trimmed = jl.trim();
-            if (!trimmed || !trimmed.startsWith('{')) continue;
-            try {
-              const obj = JSON.parse(trimmed);
-              if (obj.type === 'item.completed' && obj.item?.type === 'agent_message' && obj.item?.text) {
-                if (accumulated && !accumulated.endsWith('\n')) accumulated += '\n\n';
-                accumulated += obj.item.text;
-              }
-            } catch {
-              // Incomplete JSON or not JSON — ignore
+            if (!trimmed) continue;
+            if (trimmed.startsWith('{')) {
+              try {
+                const obj = JSON.parse(trimmed);
+                if (obj.type === 'item.completed' && obj.item?.type === 'agent_message' && obj.item?.text) {
+                  if (accumulated && !accumulated.endsWith('\n')) accumulated += '\n\n';
+                  accumulated += obj.item.text;
+                }
+                continue;
+              } catch { /* not valid JSON — fall through to plain text */ }
             }
+            if (/^\[[\d,.]+ tokens\]$/.test(trimmed)) continue;
+            if (/^Process exited with code/.test(trimmed)) continue;
+            accumulated += jl + '\n';
           }
           return;
         }

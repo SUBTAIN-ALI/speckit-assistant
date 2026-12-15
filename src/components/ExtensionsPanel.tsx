@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Package, Download, Trash2, Power, AlertTriangle, Terminal } from 'lucide-react';
+import { Package, Download, Trash2, Power, Terminal } from 'lucide-react';
 import { InstalledExtension, BundledExtension } from '../domain/models/extensions';
 
 export type ExtensionAction =
@@ -29,7 +29,7 @@ export const ExtensionsPanel: React.FC<ExtensionsPanelProps> = ({ available, ins
   const [commId, setCommId] = useState('');
   const [commUrl, setCommUrl] = useState('');
 
-  const installedIds = new Set(installed.map(e => e.id));
+  const installedMap = new Map(installed.map(e => [e.id, e]));
 
   const run = async (key: string, a: ExtensionAction) => {
     setBusy(key);
@@ -51,44 +51,31 @@ export const ExtensionsPanel: React.FC<ExtensionsPanelProps> = ({ available, ins
           <Package size={18} /> Extensions
         </h2>
         <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-          Install and manage spec-kit extensions via the <span className="font-mono">specify</span> CLI.
+          Install and manage spec-kit extensions.
         </p>
       </div>
 
-      {!available && (
-        <div className="mb-5 p-3 bg-amber-500/10 border border-amber-500/20 rounded-lg text-xs text-amber-700 dark:text-amber-400 flex items-start gap-2">
-          <AlertTriangle size={14} className="shrink-0 mt-0.5" />
-          <div>
-            <p className="font-semibold">The <span className="font-mono">specify</span> CLI was not found.</p>
-            <p className="mt-1">Installs from the spec-kit GitHub source (no git needed) into the project's local <span className="font-mono">.venv</span> if present, otherwise globally. Requires <span className="font-mono">uv</span>:</p>
-            <pre className="mt-1 font-mono text-[11px] whitespace-pre-wrap">uv pip install &quot;specify-cli @ https://github.com/github/spec-kit/archive/refs/heads/main.zip&quot;</pre>
-            <button
-              onClick={() => run('install-cli', { action: 'install-cli' })}
-              disabled={busy === 'install-cli'}
-              className="mt-2 flex items-center gap-1.5 px-3 py-1.5 bg-amber-600 text-white rounded-lg text-[11px] font-semibold hover:opacity-90 transition disabled:opacity-50"
-            >
-              <Download size={13} /> {busy === 'install-cli' ? 'Installing CLI…' : 'Install specify CLI'}
-            </button>
-          </div>
-        </div>
-      )}
+      {/* CLI warning removed — bundled extensions and workspace init work natively */}
 
       {/* This project's extensions */}
       <h3 className="text-xs font-bold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-3">This project's extensions</h3>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
         {bundled.map(b => {
-          const isInstalled = installedIds.has(b.id);
+          const ext = installedMap.get(b.id);
+          const isInstalled = !!ext;
+          const isEnabled = ext?.enabled !== false;
           return (
-            <div key={b.id} className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950">
+            <div key={b.id} className={`p-4 rounded-xl border bg-white dark:bg-zinc-950 ${isInstalled && !isEnabled ? 'border-zinc-300 dark:border-zinc-700 opacity-60' : 'border-zinc-200 dark:border-zinc-800'}`}>
               <div className="flex items-center gap-2">
                 <span className="text-sm font-bold text-zinc-900 dark:text-white">{b.label}</span>
                 <span className="text-[9px] font-mono text-zinc-500">{b.id}</span>
-                {isInstalled && <span className="text-[8px] font-bold px-1.5 py-0.5 rounded bg-green-500/10 text-green-600 dark:text-green-400 uppercase">installed</span>}
+                {isInstalled && isEnabled && <span className="text-[8px] font-bold px-1.5 py-0.5 rounded bg-green-500/10 text-green-600 dark:text-green-400 uppercase">installed</span>}
+                {isInstalled && !isEnabled && <span className="text-[8px] font-bold px-1.5 py-0.5 rounded bg-zinc-500/10 text-zinc-500 dark:text-zinc-400 uppercase">disabled</span>}
               </div>
               <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">{b.description}</p>
               <button
                 onClick={() => run(`bundled-${b.id}`, { action: 'install-bundled', id: b.id })}
-                disabled={!available || busy === `bundled-${b.id}`}
+                disabled={busy === `bundled-${b.id}`}
                 className="mt-3 flex items-center gap-1.5 px-3 py-1.5 bg-black dark:bg-white text-white dark:text-black rounded-lg text-[11px] font-semibold hover:opacity-90 transition disabled:opacity-50"
               >
                 <Download size={13} /> {busy === `bundled-${b.id}` ? 'Installing…' : isInstalled ? 'Reinstall' : 'Install'}
@@ -119,6 +106,11 @@ export const ExtensionsPanel: React.FC<ExtensionsPanelProps> = ({ available, ins
           <Download size={13} /> {busy === 'community' ? 'Installing…' : 'Install'}
         </button>
         <p className="text-[10px] text-zinc-500 mt-2">Leave the URL empty to install from the configured catalog by ID. URLs must be HTTPS.</p>
+        {!available && (
+          <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-1">
+            Community extensions require the <span className="font-mono">specify</span> CLI. Install it with: <span className="font-mono">uv pip install &quot;specify-cli @ https://github.com/github/spec-kit/archive/refs/heads/main.zip&quot;</span>
+          </p>
+        )}
       </div>
 
       {/* Installed */}

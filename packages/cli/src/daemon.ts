@@ -142,17 +142,39 @@ export async function downloadApp(version?: string): Promise<void> {
   ensureConfigDir();
   const tag = version || "latest";
   const platformArch = getPlatformArch();
-  const url = `${RELEASE_BASE}/download/${tag}/specrabbit-${platformArch}.tar.gz`;
 
-  console.log(`  Downloading Spec Rabbit ${tag}...`);
-  console.log(`  ${url}`);
+  // GitHub "latest" URL uses /releases/latest/download/ not /releases/download/latest/
+  const downloadBase = tag === "latest"
+    ? `${RELEASE_BASE}/latest/download`
+    : `${RELEASE_BASE}/download/${tag}`;
+
+  const urls = [
+    `${downloadBase}/specrabbit-${platformArch}.tar.gz`,
+    `${downloadBase}/specrabbit-app.tar.gz`,
+  ];
+
+  let res: { statusCode: number; headers: http.IncomingHttpHeaders; body: Buffer } | null = null;
+  let usedUrl = "";
+
+  for (const url of urls) {
+    console.log(`  Trying ${url}...`);
+    try {
+      const r = await httpGet(url);
+      if (r.statusCode === 200) {
+        res = r;
+        usedUrl = url;
+        break;
+      }
+    } catch { /* try next */ }
+  }
+
   console.log();
 
+  if (!res) {
+    throw new Error(`Download failed: no release found for ${tag}`);
+  }
+
   try {
-    const res = await httpGet(url);
-    if (res.statusCode !== 200) {
-      throw new Error(`Download failed: HTTP ${res.statusCode}`);
-    }
 
     if (!fs.existsSync(APP_DIR)) fs.mkdirSync(APP_DIR, { recursive: true });
 
@@ -160,7 +182,7 @@ export async function downloadApp(version?: string): Promise<void> {
     fs.writeFileSync(tarball, res.body);
 
     const { execSync } = require("child_process");
-    execSync(`tar -xzf ${JSON.stringify(tarball)} -C ${JSON.stringify(APP_DIR)}`, { stdio: "pipe" });
+    execSync(`tar -xzf ${JSON.stringify(tarball)} --strip-components=1 -C ${JSON.stringify(APP_DIR)}`, { stdio: "pipe" });
     fs.unlinkSync(tarball);
 
     const config = readConfig();

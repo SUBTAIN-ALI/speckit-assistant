@@ -53,8 +53,6 @@ export function openAppMode(url: string): boolean {
 }
 
 export function openBrowser(url: string): void {
-  if (openAppMode(url)) return;
-
   const cmd =
     process.platform === "darwin"
       ? "open"

@@ -7,7 +7,7 @@ import { startLocalServer, connectToRunningServer } from "./server";
 import { openBrowser, openAppMode } from "./open";
 import { startServer, stopServer, downloadApp, getStatus, readConfig } from "./daemon";
 
-const VERSION = "0.2.1";
+const VERSION = "0.2.5";
 const DEFAULT_HOST = "https://specrabbit.app";
 
 function usage() {
