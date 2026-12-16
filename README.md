@@ -22,16 +22,17 @@
 ## 📖 Table of Contents
 
 1. [Core Concept & SDD Flow](#-core-concept--sdd-flow)
-2. [Key Features](#-key-features)
-3. [User Interface Screenshots](#-user-interface-screenshots)
-4. [Architecture (Hexagonal / Ports & Adapters)](#-architecture-hexagonal--ports--adapters)
-5. [Installation & Setup](#-installation--setup)
-6. [How to Publish to npmjs](#-how-to-publish-to-npmjs)
-7. [CLI Usage](#-cli-usage)
-8. [Meeting → Requirements (Zoom)](#-meeting--requirements-zoom)
-9. [Workspace Anatomy](#-workspace-anatomy)
-10. [Testing & Quality Assurance](#-testing--quality-assurance)
-11. [License](#-license)
+2. [Getting Started](#-getting-started)
+3. [Key Features](#-key-features)
+4. [User Interface Screenshots](#-user-interface-screenshots)
+5. [Architecture (Hexagonal / Ports & Adapters)](#-architecture-hexagonal--ports--adapters)
+6. [Installation & Setup (Development)](#-installation--setup)
+7. [How to Publish to npmjs](#-how-to-publish-to-npmjs)
+8. [CLI Usage](#-cli-usage)
+9. [Meeting → Requirements (Zoom)](#-meeting--requirements-zoom)
+10. [Workspace Anatomy](#-workspace-anatomy)
+11. [Testing & Quality Assurance](#-testing--quality-assurance)
+12. [License](#-license)
 
 ---
 
@@ -54,6 +55,81 @@ graph TD
 5. **Implementation**: Execute tasks and generate clean code.
 
 Spec Rabbit acts as the **Visual Dashboard** and **Command-Line Interface** to run, approve, and track these phases, syncing seamlessly with your local file system.
+
+---
+
+## 🚀 Getting Started
+
+### Installation
+
+Install the CLI globally via npm:
+
+```bash
+npm install -g specrabbit
+```
+
+Or run directly with npx (no install needed):
+
+```bash
+npx specrabbit start
+```
+
+### Quick Start (Full Flow)
+
+**1. Start the server** in your project directory:
+
+```bash
+cd /path/to/your/project
+specrabbit start
+```
+
+This starts the Spec Rabbit dashboard on `http://localhost:19840` and opens it in your browser.
+
+**2. Add a requirement**: Navigate to the **Requirements** tab → click **+** to create a new list → click **+ Add manually** → fill in a requirement title, description, and acceptance criteria → click **Add requirement**.
+
+**3. Create a feature**: Click **Create features** → review the auto-suggested feature grouping → click **Create**. Claude (or your selected agent) writes the initial `spec.md` automatically.
+
+**4. Walk through the workflow phases**: Switch to the **Workflow** tab. Your feature card appears on the board. For each phase:
+
+| Phase | Action | What Happens |
+|-------|--------|--------------|
+| **Specification** | Click **Approve** (or edit first) | Approves the generated spec |
+| **Clarification** | Click **Run** to ask clarifying questions | Interactive Q&A with the agent |
+| **Planning** | Click **Run** → agent writes `plan.md` → **Approve** | Creates implementation plan, research docs, data model |
+| **Checklist** | Click **Run** → agent writes `checklist.md` → **Approve** | Generates review checklist |
+| **Tasks** | Click **Run** → agent writes `tasks.md` → **Approve** | Breaks plan into actionable tasks |
+| **Implementation** | Click **Run** | Agent implements the tasks in your codebase |
+
+**5. Review**: Use the **Review Portal** to inspect diffs, browse the file tree, and sign off.
+
+### CLI Commands
+
+```bash
+specrabbit start              # Start the dashboard server
+specrabbit stop               # Stop the running server
+specrabbit update             # Download the latest release
+specrabbit status             # Show workflow status in terminal
+specrabbit start -w /path     # Use a specific workspace
+specrabbit start -p 3000      # Use a custom port
+```
+
+### Agent Configuration
+
+Spec Rabbit works with **any AI agent CLI**. Configure your agent in the dashboard under **Agents**, or use the defaults:
+
+| Agent | CLI Required | Setup |
+|-------|-------------|-------|
+| **Claude** (default) | `claude` CLI | Install from [claude.ai](https://claude.ai) |
+| **Codex** | `codex` CLI | Install from OpenAI |
+| **Gemini** | `gemini` CLI | Install from Google |
+| **Copilot** | `copilot` CLI | Install from GitHub |
+| **Custom** | Any CLI | Configure command in Agents settings |
+
+### System Requirements
+
+- **Node.js** v18.0.0 or higher
+- One AI agent CLI installed (Claude recommended)
+- macOS, Linux, or Windows
 
 ---
 
